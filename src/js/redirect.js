@@ -5,10 +5,10 @@
   if (!Core) return;
 
   var dataEl = document.getElementById("landing-redirect");
-  var data = {};
+  var data;
   try {
     data = JSON.parse(dataEl ? dataEl.textContent : "{}");
-  } catch (error) {
+  } catch {
     data = {};
   }
 

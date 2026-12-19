@@ -165,7 +165,7 @@
     try {
       var parsed = new URL(url, global.location && global.location.href ? global.location.href : "https://example.org/");
       return parsed.host;
-    } catch (error) {
+    } catch {
       return "";
     }
   }
@@ -177,7 +177,7 @@
       return Array.prototype.map.call(bytes, function (byte) {
         return byte.toString(16).padStart(2, "0");
       }).join("");
-    } catch (error) {
+    } catch {
       return String(Date.now()) + Math.random().toString(16).slice(2);
     }
   }
@@ -188,7 +188,7 @@
       var parsed = new URL(url, global.location && global.location.href ? global.location.href : "https://example.org/");
       parsed.searchParams.set("_landing_probe", randomToken());
       return parsed.toString();
-    } catch (error) {
+    } catch {
       return url;
     }
   }

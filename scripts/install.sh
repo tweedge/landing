@@ -3,6 +3,10 @@
 #
 #   curl -fsSL https://raw.githubusercontent.com/tweedge/landing/main/scripts/install.sh | sh
 #
+# The release archive is verified against the release's published SHA256SUMS
+# (or, for legacy releases without that asset, GitHub's release-asset digest)
+# before it is extracted or executed.
+#
 # Override the version or install location with environment variables:
 #
 #   VERSION=v1.0.0 INSTALL_DIR=~/bin sh install.sh
@@ -24,6 +28,7 @@ need() {
 }
 need curl
 need tar
+need awk
 
 os="$(uname -s)"
 case "$os" in
@@ -53,27 +58,58 @@ asset="${BIN}_${os}_${arch}.tar.gz"
 url="https://github.com/${REPO}/releases/download/${version}/${asset}"
 
 tmpdir="$(mktemp -d)"
-trap 'rm -rf "$tmpdir"' EXIT INT TERM
+trap 'rm -rf "$tmpdir"' 0 INT TERM
 
 say "downloading ${url}"
 curl -fsSL "$url" -o "${tmpdir}/${asset}" || die "download failed - is '${version}' a real release, and does it have a ${os}/${arch} build?"
 
-# Verify the checksum when the release ships SHA256SUMS. sha256sum lines look
-# like "<hash>  ./landing_linux_amd64.tar.gz" or "<hash>  landing_linux_amd64.tar.gz",
-# so strip any leading ./* marker before comparing the filename.
-if curl -fsSL "https://github.com/${REPO}/releases/download/${version}/SHA256SUMS" -o "${tmpdir}/SHA256SUMS" 2>/dev/null; then
-  expected="$(awk -v f="${asset}" '{ name=$2; sub(/^\*/, "", name); sub(/^\.\//, "", name); if (name==f) { print $1; exit } }' "${tmpdir}/SHA256SUMS")"
-  [ -n "$expected" ] || die "SHA256SUMS is present but has no entry for ${asset}; refusing to install unverified"
+sums_url="https://github.com/${REPO}/releases/download/${version}/SHA256SUMS"
+if curl -fsSL "$sums_url" -o "${tmpdir}/SHA256SUMS" 2>/dev/null; then
+  say "verifying ${asset} against SHA256SUMS"
+  sum_line="$(awk -v name="${asset}" '
+    {
+      f = $2
+      sub(/^\*/, "", f)
+      sub(/^\.\//, "", f)
+      if (f == name) { print $1; exit }
+    }
+  ' "${tmpdir}/SHA256SUMS")"
+  [ -n "$sum_line" ] || die "SHA256SUMS for ${version} has no entry for ${asset}"
   if command -v sha256sum >/dev/null 2>&1; then
     actual="$(sha256sum "${tmpdir}/${asset}" | cut -d ' ' -f1)"
   else
     actual="$(shasum -a 256 "${tmpdir}/${asset}" | cut -d ' ' -f1)"
   fi
-  [ "$actual" = "$expected" ] || die "checksum mismatch for ${asset}"
-  say "checksum verified"
+  [ "$actual" = "$sum_line" ] || die "checksum mismatch for ${asset}"
 else
-  say "warning: no SHA256SUMS published for ${version}; skipping checksum verification"
+  # Releases published before SHA256SUMS existed still expose a
+  # GitHub-computed sha256 digest for every asset; verify against that.
+  say "SHA256SUMS asset not published for ${version}; checking GitHub release digest"
+  release_url="https://api.github.com/repos/${REPO}/releases/tags/${version}"
+  release_json="$(curl -fsSL -H "Accept: application/vnd.github+json" "$release_url")" || die "could not download SHA256SUMS or release metadata for ${version}"
+  digest="$(printf '%s\n' "$release_json" | awk -v want="${asset}" '
+    /"name":[[:space:]]*"/ {
+      line = $0
+      sub(/^.*"name":[[:space:]]*"/, "", line)
+      sub(/".*$/, "", line)
+      current = line
+    }
+    /"digest":[[:space:]]*"sha256:[0-9a-f]+"/ && current == want {
+      line = $0
+      match(line, /sha256:[0-9a-f]+/)
+      print substr(line, RSTART + 7, RLENGTH - 7)
+      exit
+    }
+  ')"
+  [ -n "$digest" ] || die "release ${version} has no SHA256SUMS and no GitHub digest for ${asset}"
+  if command -v sha256sum >/dev/null 2>&1; then
+    actual="$(sha256sum "${tmpdir}/${asset}" | cut -d ' ' -f1)"
+  else
+    actual="$(shasum -a 256 "${tmpdir}/${asset}" | cut -d ' ' -f1)"
+  fi
+  [ "$actual" = "$digest" ] || die "checksum mismatch for ${asset}"
 fi
+say "checksum verified"
 
 tar -C "$tmpdir" -xzf "${tmpdir}/${asset}"
 [ -f "${tmpdir}/${BIN}" ] || die "downloaded archive did not contain a ${BIN} binary"

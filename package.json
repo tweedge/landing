@@ -1,0 +1,18 @@
+{
+  "name": "landing",
+  "version": "2.0.0",
+  "private": true,
+  "description": "Local-first homelab start page: build, install, and serve",
+  "license": "MIT",
+  "scripts": {
+    "lint": "eslint .",
+    "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.sw.json",
+    "test": "node --test tests/js/*.test.js"
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "eslint": "10.17.0",
+    "globals": "17.15.0",
+    "typescript": "7.1.2"
+  }
+}

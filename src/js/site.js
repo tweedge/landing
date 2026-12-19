@@ -31,7 +31,6 @@
     toastTimer: null
   };
 
-  var els = {};
   var basePath = "/";
 
   function $(selector, root) {
@@ -45,7 +44,7 @@
   function safeStorageGet(key) {
     try {
       return global.localStorage.getItem(key);
-    } catch (error) {
+    } catch {
       return null;
     }
   }
@@ -53,7 +52,7 @@
   function safeStorageSet(key, value) {
     try {
       global.localStorage.setItem(key, value);
-    } catch (error) {
+    } catch {
       /* ignore */
     }
   }
@@ -61,7 +60,7 @@
   function safeSessionGet(key) {
     try {
       return global.sessionStorage.getItem(key);
-    } catch (error) {
+    } catch {
       return null;
     }
   }
@@ -69,7 +68,7 @@
   function safeSessionSet(key, value) {
     try {
       global.sessionStorage.setItem(key, value);
-    } catch (error) {
+    } catch {
       /* ignore */
     }
   }
@@ -82,7 +81,7 @@
     if (!node) return null;
     try {
       return JSON.parse(node.textContent);
-    } catch (error) {
+    } catch {
       return null;
     }
   }
@@ -113,7 +112,7 @@
     try {
       var parsed = new URL(String(value || ""), global.location.href);
       if (parsed.protocol === "http:" || parsed.protocol === "https:") return parsed.href;
-    } catch (error) {
+    } catch {
       /* invalid */
     }
     return "#";
@@ -265,7 +264,7 @@
       var parsed = JSON.parse(raw);
       if (parsed.location === "home" || parsed.location === "away") result.location = parsed.location;
       if (parsed.connectivity === "online" || parsed.connectivity === "offline") result.connectivity = parsed.connectivity;
-    } catch (error) {
+    } catch {
       /* ignore */
     }
     return result;
@@ -274,7 +273,7 @@
   function saveOverrides() {
     var value = { location: state.locationOverride, connectivity: state.connectivityOverride };
     if (value.location === "auto" && value.connectivity === "auto") {
-      try { global.localStorage.removeItem(STORAGE.override); } catch (error) { /* ignore */ }
+      try { global.localStorage.removeItem(STORAGE.override); } catch { /* ignore */ }
     } else {
       safeStorageSet(STORAGE.override, JSON.stringify(value));
     }
@@ -602,36 +601,6 @@
     }
   }
 
-  function browserName() {
-    var ua = navigator.userAgent || "";
-    if (/Electron\//.test(ua)) return "electron";
-    if (/Firefox\//.test(ua)) return "firefox";
-    if (/Edg\//.test(ua)) return "edge";
-    if (/Chrome\//.test(ua) || /Chromium\//.test(ua)) return "chromium";
-    if (/Safari\//.test(ua)) return "safari";
-    return "unknown";
-  }
-
-  function detectHttpsUpgrade(requested) {
-    if (!global.performance || !performance.getEntriesByType) return false;
-    var entries = performance.getEntriesByType("resource");
-    for (var i = 0; i < entries.length; i += 1) {
-      var name = entries[i].name || "";
-      if (name.indexOf("https://") !== 0) continue;
-      for (var j = 0; j < requested.length; j += 1) {
-        if (requested[j].indexOf("http://") !== 0) continue;
-        var host = Core.hostOf(requested[j]);
-        if (host && Core.hostOf(name) === host) return true;
-      }
-    }
-    return false;
-  }
-
-  function firstLanUrl() {
-    var urls = lanProbeUrls();
-    return urls[0] || "";
-  }
-
   function showToast(text, ms) {
     var toast = $("#landing-toast");
     if (!toast) return;
@@ -642,24 +611,6 @@
       toast.hidden = true;
       state.toastTimer = null;
     }, ms || 3200);
-  }
-
-  function probeImage(url, timeout) {
-    return new Promise(function (resolve) {
-      var image = new Image();
-      var timer = setTimeout(function () {
-        resolve(false);
-      }, timeout || 2500);
-      image.onload = function () {
-        clearTimeout(timer);
-        resolve(true);
-      };
-      image.onerror = function () {
-        clearTimeout(timer);
-        resolve(false);
-      };
-      image.src = Core.withProbeQuery(url, true);
-    });
   }
 
   function probe(url, options) {
@@ -673,6 +624,7 @@
     var timer = setTimeout(function () {
       controller.abort();
     }, timeout);
+    /** @type {RequestInit} */
     var init = {
       mode: opts.mode || "no-cors",
       cache: "no-store",
@@ -728,46 +680,6 @@
     return urls;
   }
 
-  function lanImageUrls() {
-    var lan = (state.config.probe && state.config.probe.lan) || {};
-    var source = lan.source || "links";
-    var urls = [];
-    function add(value) {
-      if (!value) return;
-      try {
-        urls.push(new URL(value, global.location.href).toString());
-      } catch (error) {
-        /* ignore invalid */
-      }
-    }
-    if (source === "links" || source === "both") {
-      var candidates = allLinks().filter(function (link) {
-        return link.lan_url && link.probe !== false;
-      });
-      candidates.slice(0, lan.max_links || 5).forEach(function (link) {
-        if (link.probe_image) {
-          add(link.probe_image);
-        } else {
-          try {
-            add(new URL("/favicon.ico", link.probe_url || link.lan_url).toString());
-          } catch (error) {
-            /* ignore */
-          }
-        }
-      });
-    }
-    if (source === "explicit" || source === "both") {
-      (lan.urls || []).forEach(function (url) {
-        try {
-          add(new URL("/favicon.ico", url).toString());
-        } catch (error) {
-          /* ignore */
-        }
-      });
-    }
-    return Core.unique(urls);
-  }
-
   async function fetchJson(path) {
     try {
       var response = await fetch(basePath + path, {
@@ -777,7 +689,7 @@
       });
       if (!response.ok) return null;
       return await response.json();
-    } catch (error) {
+    } catch {
       return null;
     }
   }
@@ -844,7 +756,7 @@
         captivePortal: state.captivePortal,
         ts: state.lastCheck
       }));
-    } catch (error) {
+    } catch {
       /* ignore */
     }
   }
@@ -862,7 +774,7 @@
       state.captivePortal = !!cached.captivePortal;
       state.lastCheck = cached.ts;
       applyState();
-    } catch (error) {
+    } catch {
       /* ignore */
     }
   }
@@ -913,6 +825,7 @@
 
   function setDocumentIcon(url) {
     if (!url) return;
+    /** @type {HTMLLinkElement | null} */
     var icon = document.querySelector('link[rel="icon"]');
     if (!icon) {
       icon = document.createElement("link");
@@ -1017,7 +930,7 @@
     document.body.classList.remove("is-redirecting");
     try {
       global.history.replaceState({}, "", basePath);
-    } catch (error) {
+    } catch {
       /* ignore */
     }
     applyState();
@@ -1077,8 +990,8 @@
     clearTimeout(revealTimer);
     if (!state.redirect) return;
     updateRedirectView();
+    var view = $("#redirect-view");
     if (state.redirect.unavailable) {
-      var view = $("#redirect-view");
       if (view) view.hidden = false;
       return;
     }
@@ -1086,7 +999,6 @@
       navigateRedirect();
       return;
     }
-    var view = $("#redirect-view");
     if (view) view.hidden = false;
     startRedirectCountdown();
   }
@@ -1121,18 +1033,6 @@
     return true;
   }
 
-  function cacheElements() {
-    els = {
-      groups: $("#landing-groups"),
-      banner: $("#landing-banner"),
-      location: $("#landing-location"),
-      connectivity: $("#landing-connectivity"),
-      search: $("#landing-search"),
-      toast: $("#landing-toast"),
-      redirect: $("#redirect-view")
-    };
-  }
-
   function focusCard(delta) {
     var cards = $all(".card").filter(function (card) {
       return !card.hidden && card.getClientRects().length && card.getAttribute("aria-disabled") !== "true";
@@ -1145,51 +1045,17 @@
   }
 
   function openDialog(id) {
-    var dialog = document.getElementById(id);
+    var dialog = /** @type {HTMLDialogElement | null} */ (document.getElementById(id));
     if (!dialog || dialog.open) return;
     if (typeof dialog.showModal === "function") dialog.showModal();
     else dialog.hidden = false;
   }
 
   function closeDialog(id) {
-    var dialog = document.getElementById(id);
+    var dialog = /** @type {HTMLDialogElement | null} */ (document.getElementById(id));
     if (!dialog || !dialog.open) return;
     if (typeof dialog.close === "function") dialog.close();
     else dialog.hidden = true;
-  }
-
-  function redirectUrl(link) {
-    var slug = encodeURIComponent(link.slug);
-    if (global.location.protocol === "file:") {
-      return global.location.href.split("#")[0].split("?")[0] + "#go/" + slug;
-    }
-    var base = basePath || "/";
-    return new URL(base + "go/" + slug + "/", global.location.origin).href;
-  }
-
-  function copyText(text, button) {
-    function done() {
-      if (!button) return;
-      var old = button.textContent;
-      button.textContent = "Copied";
-      setTimeout(function () { button.textContent = old; }, 1200);
-    }
-    function fallback() {
-      var area = document.createElement("textarea");
-      area.value = text;
-      area.setAttribute("readonly", "");
-      area.style.position = "fixed";
-      area.style.opacity = "0";
-      document.body.appendChild(area);
-      area.select();
-      try { document.execCommand("copy"); done(); } catch (error) { /* ignore */ }
-      area.remove();
-    }
-    if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard.writeText(text).then(done).catch(fallback);
-    } else {
-      fallback();
-    }
   }
 
   function openHelp() {
@@ -1254,7 +1120,7 @@
         button.setAttribute("aria-expanded", menu.hidden ? "false" : "true");
       });
       menu.addEventListener("click", function (event) {
-        var item = event.target.closest("button");
+        var item = event.target instanceof Element ? event.target.closest("button") : null;
         if (!item) return;
         if (item.id === "recheck-button") {
           recheck(true);
@@ -1265,7 +1131,7 @@
         button.setAttribute("aria-expanded", "false");
       });
       document.addEventListener("click", function (event) {
-        if (!event.target.closest(".network-wrap")) {
+        if (!(event.target instanceof Element) || !event.target.closest(".network-wrap")) {
           menu.hidden = true;
           button.setAttribute("aria-expanded", "false");
         }
@@ -1282,7 +1148,7 @@
     var groups = $("#landing-groups");
     if (groups) {
       groups.addEventListener("click", function (event) {
-        var card = event.target.closest("a.card");
+        var card = event.target instanceof Element ? event.target.closest("a.card") : null;
         if (!card) return;
         if (!(state.config.probe && state.config.probe.homepage)) {
           // Cards link to /go/<slug>/; let the browser navigate normally.
@@ -1319,8 +1185,9 @@
         cancelRedirect();
       }
       var target = event.target;
-      var tag = target && target.tagName ? target.tagName.toLowerCase() : "";
-      var typing = tag === "input" || tag === "textarea" || (target && target.isContentEditable);
+      var element = target instanceof HTMLElement ? target : null;
+      var tag = element ? element.tagName.toLowerCase() : "";
+      var typing = tag === "input" || tag === "textarea" || !!(element && element.isContentEditable);
       if (typing) return;
       if (event.key === "/" && !event.ctrlKey && !event.metaKey && !event.altKey) {
         var searchInput = $("#landing-search");
@@ -1410,7 +1277,7 @@
       try {
         var config = typeof event.detail === "string" ? JSON.parse(event.detail) : event.detail;
         applyConfig(config);
-      } catch (error) {
+      } catch {
         /* ignore malformed config */
       }
     });
@@ -1442,7 +1309,6 @@
     else if (queryMode === "offline") state.connectivityOverride = "offline";
     state.redirect = Core.parseRedirect(global.location.pathname, global.location.search, basePath, state.config, global.location.hash);
     applyTheme((state.config.theme && state.config.theme.mode) || "dark");
-    cacheElements();
     renderGroups();
     bindEvents();
     if (!state.redirect) {
