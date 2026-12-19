@@ -51,7 +51,7 @@
   }
 
   // Resolve a link from the two independent facts plus its own LAN result.
-  // See CONNECTION.md for the matrix.
+  // See docs/CONNECTION.md for the matrix.
   function resolveLink(link, facts, override) {
     var location = (facts && facts.location) || "checking";
     var connectivity = (facts && facts.connectivity) || "checking";
