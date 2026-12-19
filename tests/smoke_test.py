@@ -329,11 +329,11 @@ def main() -> int:
                     "link.icon_url='javascript:alert(1)';Landing.applyConfig(c);"
                     "var icon=document.querySelector('[data-link-id=\"'+link.id+'\"] .card-icon');"
                     "if(icon.querySelector('img')) return false;"
-                    "link.icon_url='https://example.com/a.png\"><img src=x>';Landing.applyConfig(c);"
+                    "link.icon_url=\"https://example.com/a.png\\\"><img src=x>' onerror='x\";Landing.applyConfig(c);"
                     "var img=document.querySelector('[data-link-id=\"'+link.id+'\"] .card-icon img');"
                     "if(!img) return false;"
                     "var src=img.getAttribute('src');"
-                    "return src.indexOf('<')===-1 && src.indexOf('>')===-1 && src.indexOf('\"')===-1;})()",
+                    "return src.indexOf('<')===-1 && src.indexOf('>')===-1 && src.indexOf('\"')===-1 && src.indexOf(\"'\")===-1;})()",
                     await_promise=False,
                 ),
             )

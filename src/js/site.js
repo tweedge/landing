@@ -142,6 +142,7 @@
     }
     if (!allowed) return "";
     return text.replace(/[<>"']/g, function (ch) {
+      if (ch === "'") return "%27";
       return encodeURIComponent(ch);
     });
   }
