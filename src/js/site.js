@@ -1045,15 +1045,15 @@
   }
 
   function openDialog(id) {
-    var dialog = document.getElementById(id);
-    if (!(dialog instanceof HTMLDialogElement) || dialog.open) return;
+    var dialog = /** @type {HTMLDialogElement | null} */ (document.getElementById(id));
+    if (!dialog || dialog.open) return;
     if (typeof dialog.showModal === "function") dialog.showModal();
     else dialog.hidden = false;
   }
 
   function closeDialog(id) {
-    var dialog = document.getElementById(id);
-    if (!(dialog instanceof HTMLDialogElement) || !dialog.open) return;
+    var dialog = /** @type {HTMLDialogElement | null} */ (document.getElementById(id));
+    if (!dialog || !dialog.open) return;
     if (typeof dialog.close === "function") dialog.close();
     else dialog.hidden = true;
   }
