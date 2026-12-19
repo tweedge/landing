@@ -12,8 +12,6 @@ Drag any service card to your browser's URL bar or bookmarks bar. The drag carri
 
 ![Dragging a service card to the URL bar and opening the LAN URL at home and the public URL away](docs/drag-to-urlbar.gif)
 
-Prefer video? The same demos are in [`docs/home-away-offline.mp4`](docs/home-away-offline.mp4) and [`docs/drag-to-urlbar.mp4`](docs/drag-to-urlbar.mp4). GitHub only renders MP4 inline when it is uploaded through the web editor as an attachment; committed GIFs autoplay inline.
-
 <details><summary>Light theme</summary>
 
 ![Landing, light theme](docs/screenshot-light.png)
