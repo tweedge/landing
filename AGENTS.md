@@ -44,8 +44,7 @@ Authoritative behavior lives in [`SPEC.md`](SPEC.md). If code and spec disagree,
 | `.semgrep.yml` | Repository-local SAST rules for CI. |
 | `.github/CODEOWNERS` | Review ownership for workflows, scripts, tests, and gate config. |
 | `.github/dependabot.yml` | Weekly Cargo, npm, and GitHub Actions updates. |
-| `.goodbar/` | goodbar baseline and committed audit record. |
-| `docs/adr/` | Architecture decision records. |
+| `goodbar.toml`, `goodbar.audit.json` | goodbar configuration and committed audit record. |
 | `assets/favicons/` | Build-time favicon cache (local, gitignored; never commit). |
 
 ## Environment
@@ -161,7 +160,7 @@ enforcement; each rule below is backed by a deterministic check.
   - enforced by the `Semgrep SAST` job in `.github/workflows/security.yml`.
 - `goodbar audit . --online --fail-under A` and `goodbar verify .` - enforced
   by `Audit the gates` in `.github/workflows/goodbar.yml`. After changing a
-  gate, run `goodbar audit . --write` and commit `.goodbar/audit.json`.
+  gate, run `goodbar audit . --write` and commit `goodbar.audit.json`.
 
 Conventions:
 

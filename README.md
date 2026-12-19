@@ -292,8 +292,8 @@ python3 tests/smoke_test.py        # requires Chromium
 ```
 
 CI runs the same gates on every pull request, plus the goodbar audit and
-`.goodbar/audit.json` drift check (`goodbar audit . --online --fail-under A`
-and `goodbar verify .`). See [`docs/adr/0001-adopt-goodbar-quality-gates.md`](docs/adr/0001-adopt-goodbar-quality-gates.md).
+`goodbar.audit.json` drift check (`goodbar audit . --online --fail-under A`
+and `goodbar verify .`).
 
 ## Documentation
 
