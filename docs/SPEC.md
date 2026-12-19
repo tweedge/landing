@@ -773,7 +773,7 @@ groups:
 - `theme.background.image` may be a local path or a remote URL when `build.allow_remote_assets` is true.
 - `layout.columns` sets the balanced column count for the group flow; `layout.max_width` caps the page width; `layout.groups_max_width` caps and centers the card area so it stays readable on wide screens.
 - `probe.internet.urls` defaults to public, CORS-free sites (`example.org`, `example.com`, `gstatic.com/generate_204`). The default `mode: no-cors` requires no CORS, token, or deployment; opaque success means "reachable, unverified." A CORS-enabled URL may be configured for a stronger check. `probe.internet.image` optionally names a public image URL for a no-CORS decode check (a captive portal returning HTML will fail to decode).
-- `probe.lan.source` is `links` (default), `explicit`, or `both`. With `links`, the browser fallback probes the `lan_url` of up to `max_links` configured links. With `explicit`, it probes `probe.lan.urls`. With `both`, it probes both sets. The server-side probe (`/api/location` and `/api/connectivity`) is built from links that have `lan_url` and `probe: true` (each using `probe_url` or `lan_url`); it does not read `probe.lan.urls`, `probe.lan.source`, or `max_links`.
+- `probe.lan.source` is `links` (default), `explicit`, or `both`. In the browser fallback, `links` takes up to `max_links` links that have a `lan_url` and `probe` is not `false` (sorting HTTPS first) and probes each link's `probe_url` if set, otherwise its `lan_url`; `explicit` probes `probe.lan.urls`; `both` probes both sets. The server-side LAN probe (`/api/location`) is built at build time from links that have `lan_url` and `probe: true`, using `probe_url` or `lan_url`; it does not read `probe.lan.urls`, `probe.lan.source`, or `max_links`. `/api/connectivity` probes the Internet URLs; `/api/network` combines both results.
 - `probe.lan.urls` is an optional list of existing LAN URLs used by the browser fallback probe. No new endpoint is required.
 - `probe.lan.accept_untrusted_cert` (default `true`) accepts self-signed LAN certificates. `probe.lan.pin_certificates` (default `false`) enables SHA-256 pinning from `probe.lan.pins` (URL -> hex fingerprint); a mismatch marks the service unreachable.
 - `probe.captive_portal.enabled` (default `true`) checks the standard captive-portal endpoints. Each entry has `url` plus `expect_status` or `expect_body`; any mismatch means a portal is present and LAN is not reported.
@@ -814,7 +814,7 @@ groups:
 - Non-http(s) link scheme (unless `mailto` opt-in): Build fails
 - `go` slug collides with reserved path (`go`, `assets`, `sw.js`, etc.): Build fails
 - Missing local asset: Build fails
-- Remote asset with `build.allow_remote_assets: false`: Build fails
+- Remote `site.favicon`, `theme.background.image`, or link `icon` with `build.allow_remote_assets: false`: Build fails. Remote group icons are not validated and fall back to the built-in icon set.
 - Probe URL not http(s): Build fails
 - No `lan_url` anywhere in the config: Warning: LAN detection is disabled
 - `random_subdomain: true` without `probe.lan.domain`: Build fails
