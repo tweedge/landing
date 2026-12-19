@@ -114,7 +114,7 @@ These are tested browser facts and hard product constraints that shape the desig
 - **HTTPS -> HTTP top-level navigation is allowed**: Favorites links can be `http://ha.lan/` even if the local server is later put behind HTTPS.
 - **`navigator.onLine` can be true with no Internet**: Always use active probes; treat `onLine` as a fast negative only.
 - **`file://` cannot use service workers or `CacheStorage` and cannot fetch relative JSON**: The single-file build remains an optional export, not the primary install path; it must inline config/assets and cannot use a service worker.
-- **Browser DoH can bypass local DNS**: If the user provides an optional LAN IP, use it to diagnose; otherwise report that the LAN probe failed. No default IP/CIDR.
+- **Browser DoH can bypass local DNS**: The server-side probe bypasses browser DoH for normal runs; without it, a failed LAN probe is reported and the user can override manually. No default IP/CIDR is assumed.
 - **A public, CORS-free Internet probe is required by default**: Default to `https://example.org/` (and `example.com`/`generate_204` fallbacks) with `mode: "no-cors"`; no token or deployment.
 - **Favicons are inconsistent and often declared in HTML, not at `/favicon.ico`**: The build must parse `<link rel="icon">` variants, fall back to `/favicon.ico`, validate the image, and cache the result.
 
@@ -152,7 +152,7 @@ Requirements are numbered so implementation and tests can refer to them.
 - **R-CONF-6.** Only `http:` and `https:` URLs are allowed for link targets by default. `javascript:`, `data:`, `file:`, and other schemes MUST be rejected. `mailto:` MAY be allowed only by explicit opt-in for contact links.
 - **R-CONF-7.** The build MUST validate the configuration against a versioned schema and MUST fail with actionable errors (file, path, and reason).
 - **R-CONF-8.** The build MUST resolve all local asset references (icons, favicon, background, PWA icons) and MUST fail if a required local asset is missing.
-- **R-CONF-9.** Remote images/icons MAY be downloaded at build time only when explicitly enabled and allowlisted. The runtime MUST NOT depend on third-party image hosts.
+- **R-CONF-9.** Remote image/icon URLs MAY be used when explicitly enabled with `build.allow_remote_assets: true`. There is no separate URL allowlist. Autoloaded favicons are fetched at build time; explicit remote icon and background URLs remain in the served page.
 - **R-CONF-10.** The build MUST produce deterministic output for the same inputs and the same favicon cache. Running the same build twice MUST produce identical files (hashes included). Favicon downloads are the only network-dependent input; once cached they are stable, and a refresh may change them.
 - **R-CONF-11.** The build MUST produce at least:
   - `dist/site/` - the multi-file static site (HTML/CSS/JS/manifest/service worker/assets), and
@@ -187,7 +187,7 @@ Requirements are numbered so implementation and tests can refer to them.
 - **R-UI-12.** The page MUST be accessible: semantic landmarks, headings, focus-visible styles, 44px touch targets, AA contrast, status not conveyed by color alone, reduced-motion support, and `aria-live` announcements for network-state changes.
 - **R-UI-13.** The page MUST render useful content without JavaScript: groups and links MUST be present in the static HTML, using `/go/<slug>/` links by default or direct URLs when `probe.homepage` is true. A `<noscript>` notice MUST explain that network-aware URL selection requires JavaScript.
 - **R-UI-14.** The initial page MUST avoid a flash of the wrong theme and MUST avoid layout shift when the network state resolves.
-- **R-UI-15.** The icon ladder MUST be: an explicit `icon` (built-in name, local path, or allowlisted URL) wins; otherwise a cached or freshly fetched favicon when `icon: auto` (the default) and `favicons.enabled` is true; otherwise `defaults.icon` (default `link`). It MUST NOT fall back to a letter badge.
+- **R-UI-15.** The icon ladder MUST be: an explicit `icon` (built-in name, local path, or remote URL when `build.allow_remote_assets` is true) wins; otherwise a cached or freshly fetched favicon when `icon: auto` (the default) and `favicons.enabled` is true; otherwise `defaults.icon` (default `link`). It MUST NOT fall back to a letter badge.
 - **R-UI-16.** Favicon autoload MUST be configurable per link (`icon: auto` default, or an explicit path/name) and globally (`favicons.enabled`, `favicons.timeout_ms`, `favicons.allow_private_hosts`). `defaults.icon` sets the fallback icon.
 - **R-UI-17.** The build MUST parse `<link rel="icon">`, `shortcut icon`, `apple-touch-icon`, and `mask-icon` declarations, resolve relative URLs, and fall back to `/favicon.ico`. It MUST validate that the response is a supported image and reject HTML error pages. It MUST accept self-signed certificates. If a configured URL only responds on the other scheme, the build MUST still fetch the icon but emit a warning naming the corrected URL.
 - **R-UI-18.** Favicons MUST be cached locally (for example `assets/favicons/<slug>.<ext>`) so repeated builds reuse them, but the cache MUST be gitignored and MUST NOT be committed. A refresh flag MUST re-fetch; otherwise cached files are reused. A build without a cache and without network MUST fall back to `defaults.icon`.
@@ -202,7 +202,7 @@ Requirements are numbered so implementation and tests can refer to them.
 - **R-NET-3.** The LAN check MUST use requests to one or more existing LAN URLs from the configuration (preferably hostname-based `lan_url`s). It MUST NOT require a dedicated probe endpoint, reverse proxy, certificate, wildcard DNS, or specific LAN CIDR. It MUST NOT rely on a web DNS API (none exists), WebRTC local IPs, or the Network Information API.
 - **R-NET-4.** The LAN check MUST work from the local `http://localhost` origin without mixed-content or Local Network Access prompts. It SHOULD prefer existing HTTPS LAN URLs when available, but HTTP LAN URLs MUST be probed directly from the local page.
 - **R-NET-5.** The page MUST NOT depend on Chrome's Local Network Access permission. If the user later serves Landing from a non-loopback HTTPS origin, the page MAY feature-detect `targetAddressSpace` and handle LNA, but this is not a supported primary path.
-- **R-NET-6.** The page MUST classify the network state as one of: `checking`, `lan`, `lan-offline`, `wan`, `offline`. It MAY additionally expose `lan-dns-broken` when an IP fallback succeeds but the DNS probe fails.
+- **R-NET-6.** The page MUST classify the network state as one of: `checking`, `lan`, `lan-offline`, `wan`, `offline`.
 - **R-NET-7.** Link resolution MUST follow the rules in section 5.7.
 - **R-NET-8.** If the Internet is unavailable and the LAN is reachable, LAN URLs MUST be preferred and public-only links MUST be marked unavailable.
 - **R-NET-9.** If the Internet is unavailable and the LAN is not reachable, all external links MUST be marked unavailable; the page MUST show an offline state and a retry action.
@@ -243,7 +243,7 @@ Requirements are numbered so implementation and tests can refer to them.
 - **R-OFF-3.** The service worker MUST version its caches, delete old caches on activation, and provide an update path that does not leave users stuck on an old build.
 - **R-OFF-4.** The single-file export MUST be fully self-contained: no external CSS, JS, font, or image assets. Small images/icons MUST be inlined as data URIs; a large background MAY be omitted or downscaled. Probe requests are the only expected external network requests.
 - **R-OFF-5.** The single-file export MUST work from `file://` in modern Chromium and SHOULD work in other modern browsers. It MUST NOT rely on service workers, `caches`, or relative JSON fetches.
-- **R-OFF-6.** The local server MUST serve the built site over HTTP on loopback by default. Generated asset and link URLs SHOULD be relative where possible; `base_url` is for canonical/OG/PWA metadata, not for hard-coding every asset to one origin.
+- **R-OFF-6.** The local server MUST serve the built site over HTTP on loopback by default. Generated asset and link URLs SHOULD be relative where possible; `base_url` is recorded in build metadata, not used to hard-code every asset to one origin.
 - **R-OFF-7.** The local server MUST expose a healthcheck path (default `/healthz`) that returns `200` with a small JSON body when the built site is present and readable, and a non-2xx status with a diagnostic body otherwise.
 - **R-OFF-8.** The PWA MUST be installable on supported browsers, with a manifest, icons (including maskable), theme colors, and optional shortcuts for `/go/` links.
 - **R-OFF-9.** The page MUST clearly indicate when it is running from cache/offline, when a link is unavailable, and when a probe is still pending.
@@ -353,7 +353,7 @@ Pipeline stages:
 2. **Validate** against the typed config model and validation rules. Normalize URLs, slugs, orders, colors, and booleans.
 3. **Resolve** link IDs/slugs, availability, group membership, theme tokens, probe URLs, and redirect aliases.
 4. **Favicons**: for each link with `icon: auto`, use a cached favicon if present; otherwise fetch the service URL, parse icon declarations, download and validate the image, and write it to `assets/favicons/`. Respect `favicons.enabled`, timeouts, size limits, and private-host policy. Fall back to `defaults.icon` on failure.
-5. **Assets**: copy/optimize local images; download allowlisted remote assets into a content-addressed cache; sanitize SVG; generate PWA icons and site favicon; compute hashes.
+5. **Assets**: copy local images, keep explicit remote asset URLs when `build.allow_remote_assets` is true, sanitize SVG, generate PWA icons and site favicon, and compute hashes.
 6. **Render** `index.html`, `go/<slug>/index.html`, `404.html`, `manifest.webmanifest`, `sw.js`, `robots.txt`, `healthz`, and header examples.
 7. **Single-file**: inline CSS, JS, resolved config, small icons, and (optionally) a downscaled background; compute CSP hashes.
 8. **Harden**: inject CSP hashes, generate `connect-src` from probe origins, set cache-busting URLs.
@@ -438,7 +438,7 @@ The LAN probe uses the URLs the user already has. It does **not** require a new 
 
 - Per-link `probe: false` to exclude flaky services, and `probe_url` to use a lightweight existing path (e.g., a favicon or health page) instead of the root URL.
 - `probe.lan.urls` for an explicit list of existing LAN URLs to try, in addition to link-derived URLs.
-- `probe.lan.ip_fallback` (user-provided, any private range) to diagnose DoH/local-DNS failure. No default IP or CIDR.
+- `probe.lan.ip_fallback` is accepted and allowlisted for CSP, but the current runtime does not perform an IP fallback probe. No default IP or CIDR.
 - An already-existing LAN-only HTTPS endpoint with a valid certificate can be used as a probe; Landing does not require creating one.
 
 **Internet probe:**
@@ -454,7 +454,7 @@ Because the build runs locally, Landing can resolve the real icon for each servi
 
 **Resolution order for a link icon:**
 
-1. An explicit `icon` value that is a local path, named built-in icon, or allowlisted remote URL.
+1. An explicit `icon` value that is a local path, named built-in icon, or remote URL (requires `build.allow_remote_assets: true`).
 2. When `icon: auto` (the default) and `favicons.enabled` is true: a cached favicon in `assets/favicons/<slug>.<ext>`, or a freshly fetched one.
 3. `defaults.icon` (default `link`).
 
@@ -537,7 +537,7 @@ Availability overrides:
 
 Unavailable links MUST be visually distinct, `aria-disabled="true"`, not keyboard-activatable, and accompanied by a reason ("Needs Internet", "LAN only", "Offline"). Do not silently remove links; users need to see what exists.
 
-`lan-dns-broken` is a diagnostic state: the LAN is reachable but local DNS is not resolving. The requirement's precondition ("can resolve local DNS") is not met, so the default is to use public URLs when Internet is available, with a warning and a manual `lan` override. If the user has IP-based LAN URLs, forcing `lan` is the escape hatch.
+A user-provided `probe.lan.ip_fallback` is accepted in config and allowlisted for CSP, but the current runtime does not implement an IP fallback probe or a `lan-dns-broken` state.
 
 ### 5.8 Redirect flow
 
@@ -579,7 +579,7 @@ Details:
 ### 5.10 Theming and imagery
 
 - Theme tokens are compiled to CSS custom properties in `:root[data-theme="light"]` and `:root[data-theme="dark"]`.
-- Background images are optimized (WebP/AVIF, responsive sizes), served locally, and rendered with an overlay/blur/brightness layer for text contrast. The single-file build inlines a downscaled version or omits it.
+- Background images are copied locally or referenced remotely when `build.allow_remote_assets` is true, and rendered with an overlay/blur/brightness layer for text contrast. The single-file build inlines small local images or omits large ones.
 - Icons: service favicons are autoloaded and cached at build time by default; explicit local SVG/PNG/WebP icons and named built-in icons take precedence; `defaults.icon` is the final fallback. Remote icons are downloaded at build, hashed, and sanitized. Group/category icons are always explicit.
 - Fonts: system font stack by default. Optional self-hosted WOFF2; never Google Fonts at runtime.
 
@@ -690,7 +690,6 @@ redirect:
 
 favicons:
   enabled: true
-  refresh: false
   timeout_ms: 5000
   max_bytes: 1048576
   allow_private_hosts: false
@@ -727,13 +726,12 @@ server:
   health_path: /healthz
 
 build:
-  base_url: http://localhost:8080/
+  base_url: http://localhost:8080/   # code default: https://landing.example.net/; example config overrides
   base_path: /
   output_dir: dist
   single_file: true
   inline_icons: true
   allow_remote_assets: false
-  remote_asset_allowlist: []
 
 groups:
   - id: home
@@ -772,11 +770,11 @@ groups:
 - `site.lang` sets `<html lang>`; default `en`.
 - `site.noindex` controls `robots.txt` and `<meta name="robots">`; default `true`. `build.noindex` (default `false`) also disables indexing when true.
 - `theme.colors` defines the light/dark token sets and is rendered into CSS custom properties; invalid hex colors are not validated today.
-- `theme.background.image` may be a local path or an allowlisted remote URL; remote images are downloaded at build.
+- `theme.background.image` may be a local path or a remote URL when `build.allow_remote_assets` is true.
 - `layout.columns` sets the balanced column count for the group flow; `layout.max_width` caps the page width; `layout.groups_max_width` caps and centers the card area so it stays readable on wide screens.
 - `probe.internet.urls` defaults to public, CORS-free sites (`example.org`, `example.com`, `gstatic.com/generate_204`). The default `mode: no-cors` requires no CORS, token, or deployment; opaque success means "reachable, unverified." A CORS-enabled URL may be configured for a stronger check. `probe.internet.image` optionally names a public image URL for a no-CORS decode check (a captive portal returning HTML will fail to decode).
-- `probe.lan.source` is `links` (default), `explicit`, or `both`. With `links`, the runtime probes the `lan_url` of up to `max_links` configured links. With `explicit`, it probes `probe.lan.urls`. With `both`, it probes both sets. The server-side probe always walks the built probe list, which comes from configured `lan_url`s and `probe.lan.urls`.
-- `probe.lan.urls` is an optional list of existing LAN URLs to probe. No new endpoint is required.
+- `probe.lan.source` is `links` (default), `explicit`, or `both`. With `links`, the browser fallback probes the `lan_url` of up to `max_links` configured links. With `explicit`, it probes `probe.lan.urls`. With `both`, it probes both sets. The server-side probe (`/api/location` and `/api/connectivity`) is built from links that have `lan_url` and `probe: true` (each using `probe_url` or `lan_url`); it does not read `probe.lan.urls`, `probe.lan.source`, or `max_links`.
+- `probe.lan.urls` is an optional list of existing LAN URLs used by the browser fallback probe. No new endpoint is required.
 - `probe.lan.accept_untrusted_cert` (default `true`) accepts self-signed LAN certificates. `probe.lan.pin_certificates` (default `false`) enables SHA-256 pinning from `probe.lan.pins` (URL -> hex fingerprint); a mismatch marks the service unreachable.
 - `probe.captive_portal.enabled` (default `true`) checks the standard captive-portal endpoints. Each entry has `url` plus `expect_status` or `expect_body`; any mismatch means a portal is present and LAN is not reported.
 - Link `probe_expect` requires a known substring in the probe response, so a portal page cannot pass.
@@ -785,17 +783,17 @@ groups:
 - `probe.lan.ip_fallback` is accepted in config and allowlisted for CSP, but the current runtime does not perform an IP fallback probe. There is no default IP or CIDR.
 - `probe.lan.random_subdomain` is optional and only valid if the user already has wildcard DNS for the LAN domain. Default false; never assume it. `probe.lan.domain` names that existing LAN domain (for example `lan` or `home.arpa`) and is required only when `random_subdomain` is true.
 - The build MUST add every configured public probe origin and every LAN URL origin (including explicit `probe.lan.urls` and optional IP fallback) to the CSP `connect-src` allowlist. If `random_subdomain` is enabled, add the wildcard origin for that LAN domain.
-- `favicons.enabled` (default `true`) turns build-time favicon autoload on or off.
+- `favicons.enabled` (default `true`) turns build-time favicon autoload on or off. `favicons.refresh` is accepted in config but ignored; use `landing build --refresh-favicons`.
 - `landing build --refresh-favicons` re-fetches all autoloaded icons; per-link `favicon_refresh: true` re-fetches one link.
 - `favicons.timeout_ms` and `favicons.max_bytes` bound each fetch. `favicons.allow_private_hosts` (default `false`) permits fetching from LAN/private addresses.
 - `favicons.cache_dir` is the repository-relative local cache directory (default `assets/favicons`, gitignored).
 - `server.host` defaults to `127.0.0.1`; `server.port` defaults to `8080`; `server.health_path` defaults to `/healthz`.
-- `build.base_url` defaults to `http://localhost:8080/` and is recorded in build metadata. `build.base_path` supports subdirectory serving; all generated URLs and the service worker scope respect it.
+- `build.base_url` defaults in code to `https://landing.example.net/` (the example config sets `http://localhost:8080/`) and is recorded in build metadata. `build.base_path` supports subdirectory serving; all generated URLs and the service worker scope respect it. `build.allow_remote_assets` (default `false`) permits explicit remote icon and background URLs; there is no separate URL allowlist.
 - `groups[].links[]` is the canonical link location. A top-level `links` list with a `group` field is not supported.
 - `search.focus` (default `true`) focuses the search bar on load.
 - `search.suggest_url` is a provider suggestion template containing `{query}`, enabled by default; set it to `""` to disable provider suggestions. The build MUST reject a non-empty value without `{query}`. `search.suggest_limit` caps provider suggestions.
 - `search.engine` is a URL template containing `{query}`; the build MUST reject a value without it. `search.engine_name` is the label shown in the hint. `search.open_in_new_tab` controls whether web searches open in a new tab. `search.hotkey` is accepted in config but the runtime hardcodes `/` for focusing search.
-- Link `icon` may be `auto` (default; fetch the service favicon), a local path, a named icon from the bundled set, or (if `allow_remote_assets`) an allowlisted URL. `defaults.icon` (default `link`) is the fallback.
+- Link `icon` may be `auto` (default; fetch the service favicon), a local path, a named icon from the bundled set, or a remote URL when `build.allow_remote_assets` is true. `defaults.icon` (default `link`) is the fallback.
 - Link `favicon_url` optionally overrides the page URL used to discover the favicon (for example a service with a non-standard icon path).
 - Link `favicon_refresh: true` re-fetches only that link's icon on the next build.
 - Link `availability`: `always` (default), `lan_only`, `wan_only`.
@@ -816,7 +814,7 @@ groups:
 - Non-http(s) link scheme (unless `mailto` opt-in): Build fails
 - `go` slug collides with reserved path (`go`, `assets`, `sw.js`, etc.): Build fails
 - Missing local asset: Build fails
-- Remote asset without allowlist: Build fails
+- Remote asset with `build.allow_remote_assets: false`: Build fails
 - Probe URL not http(s): Build fails
 - No `lan_url` anywhere in the config: Warning: LAN detection is disabled
 - `random_subdomain: true` without `probe.lan.domain`: Build fails
@@ -848,8 +846,7 @@ internet = first successful probe in probe.internet.urls (no-cors by default)
 lan      = first successful probe among:
              - the lan_url of up to probe.lan.max_links configured links (source: links/both)
              - probe.lan.urls, if configured (source: explicit/both)
-           with a random query when probe.lan.random_query is true;
-           if all LAN probes fail and probe.lan.ip_fallback is set, try it to diagnose DNS/DoH
+           with a random query when probe.lan.random_query is true
 ```
 
 - Run the Internet and LAN probe groups in parallel.
@@ -859,9 +856,6 @@ lan      = first successful probe among:
   - `cors` mode: response is OK (2xx/204); if a token is configured, the body/header contains it.
 - Treat `AbortError`/`TypeError` as failure; do not try to distinguish DNS failure from connection refused (the browser does not expose it - verified in experiments).
 - If `navigator.onLine === false`, skip the Internet probe and mark Internet as failed; still run the LAN probe.
-- If all LAN probes fail and `probe.lan.ip_fallback` is configured, run the IP probe:
-  - Hostname fail + IP success -> `lan-dns-broken` (on LAN, DNS/DoH issue).
-  - Hostname fail + IP fail -> not on LAN.
 - If no LAN URL is configured at all, LAN detection is not possible; classify using the Internet probe only (`wan`/`offline`) and rely on the manual override.
 - Classify and persist the result with a timestamp.
 
@@ -869,7 +863,7 @@ lan      = first successful probe among:
 
 - Update every link's `href` and `data-resolved-state`.
 - For unavailable links: set `aria-disabled="true"`, remove `href` (or set `href="#"` with `preventDefault`), add a reason badge/tooltip, and remove from the tab order if appropriate.
-- Update the status pill/banner: `Home LAN`, `Away`, `Home LAN · offline`, `Offline`, `Checking…`, `LAN DNS problem`.
+- Update the status pill/banner: `Home LAN`, `Away`, `Home LAN · offline`, `Offline`, `Checking…`.
 - Announce state changes via a polite `aria-live` region.
 - If a link's target changes while the user is hovering/focused, update the visible host label, not just the URL.
 - Do not navigate automatically on state change; only the redirect controller navigates.
@@ -986,15 +980,15 @@ lan      = first successful probe among:
 3. **WAN**: Internet succeeds, all existing LAN URL probes fail -> dual-URL links point to `url`; LAN-only links unavailable; banner says "Away" with a note that a down service can cause a false negative.
 4. **Offline**: both probes fail -> all external links unavailable; banner says "Offline"; retry works when connectivity returns.
 5. **Local origin**: the page is served from `http://localhost:<port>`; HTTP LAN URL probes succeed without mixed-content or LNA prompts in Chromium, Firefox, and Safari.
-6. **DoH bypass (optional)**: with a user-provided `probe.lan.ip_fallback`, LAN hostname probes fail but the IP probe succeeds -> `lan-dns-broken`; banner explains local DNS/DoH; manual override available. Without an IP fallback, the page reports the LAN probe failure and offers an override.
+6. **LAN probe failure**: when LAN probes fail, the page reports the state and offers the manual override.
 7. **Redirect**: `/go/ha/` on LAN -> interstitial with the service favicon -> `location.replace(lan_url)` after delay; cancel stays on Landing.
 8. **Redirect unknown**: `/go/../../evil/` or `/go/https:%2F%2Fevil.example/` -> no redirect; error shown.
 9. **Redirect unavailable**: `/go/nas/` on WAN where NAS is `lan_only` -> unavailable panel, no dead navigation.
 10. **Offline PWA**: after first online load, stop the server/emulate offline -> reload serves the app shell from the service worker; probes fail; LAN-only links show the offline state.
 11. **Single-file**: open `dist/landing.html` from `file://` -> renders, probes existing LAN URLs over HTTP/HTTPS in Chromium, redirects to a LAN URL.
-12. **No-JS**: disable JavaScript -> groups/links render with public URLs; `<noscript>` explains the limitation.
-13. **Theme**: YAML colors/background are reflected; `theme.mode` (default `dark`) applies; contrast warnings are actionable.
-14. **Security**: CSP has no unexpected origins; `go` cannot redirect off-allowlist; SVGs contain no scripts; config secret scan passes; server rejects path traversal.
+12. **No-JS**: disable JavaScript -> groups/links render with `/go/<slug>/` links by default (or direct URLs when `probe.homepage` is true); `<noscript>` explains the limitation.
+13. **Theme**: YAML colors/background are reflected and `theme.mode` (default `dark`, or `light`) applies.
+14. **Security**: CSP has no unexpected origins; `go` cannot redirect off-allowlist; SVGs contain no scripts; server rejects path traversal.
 15. **Determinism**: two builds produce identical hashes.
 16. **Entrypoint**: `landing` on a clean temporary XDG root builds, installs, starts, and passes the healthcheck; a second run is idempotent; `landing uninstall` removes the service and installed files.
 17. **Favicons**: a link with `icon: auto` gets the service's declared favicon; a link with an explicit icon keeps it; a failed fetch falls back without failing the build; cached icons are reused offline.
@@ -1086,7 +1080,7 @@ The installed unit uses the absolute path of the current binary and the resolved
 
 - Landing requires **no new DNS records, reverse proxy, or certificates**. It uses the LAN hostnames the user already has (for example `ha.lan`).
 - The local `http://localhost` origin can probe existing HTTP LAN URLs directly in all supported browsers.
-- Browser DoH can still bypass local DNS. If the user has provided an optional `probe.lan.ip_fallback` (any private range), the page can diagnose this; otherwise it reports that the LAN probe failed and offers a manual override. There is no default IP or CIDR.
+- Browser DoH can still bypass local DNS in browser-only probes; the server-side probe avoids that. When LAN probes fail, the page reports the failure and offers a manual override. There is no default IP or CIDR; `probe.lan.ip_fallback` is accepted but inert.
 - If the user already has wildcard DNS for a LAN domain, an optional random subdomain probe can avoid DNS cache; it is not required and must not be assumed.
 - Exposing the local server beyond loopback (reverse proxy, VPN, LAN bind) is user-managed and outside the supported install path.
 
@@ -1132,7 +1126,7 @@ The installed unit uses the absolute path of the current binary and the resolved
 
 ## 12. Open questions and risks
 
-- **Browser DoH bypasses local DNS**: If the user provides an optional LAN IP, diagnose; otherwise report the LAN probe failure. Document secure-DNS settings; no default IP/CIDR.
+- **Browser DoH bypasses local DNS**: The server-side probe avoids browser DoH; when LAN probes fail, report the failure and offer the manual override. No default IP/CIDR; `probe.lan.ip_fallback` is accepted but inert.
 - **A probed service may be down**: Probe multiple existing LAN URLs; allow per-link `probe: false`/`probe_url`; a service that is down is a false negative, not proof of WAN.
 - **No LAN URL is configured**: LAN detection is impossible; use the Internet probe only and rely on the manual override.
 - **Only IP-based LAN URLs are configured**: The probe tests reachability, not local DNS resolution. Prefer at least one hostname-based LAN URL.

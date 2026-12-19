@@ -53,7 +53,7 @@ Authoritative behavior lives in [docs/SPEC.md](docs/SPEC.md). If code and spec d
 - **No periodic background probes.** Rechecks are event-driven only (load, online/offline, focus, visibility, redirect, manual).
 - **No homepage probing by default.** `probe.homepage` defaults to `false`, so cards link to `/go/<slug>/` and resolve on demand. The example config sets it to `true` to probe and rewrite links on the homepage.
 - **Card drag payload is the `/go/` URL.** Cards navigate directly to the service on click, but `dragstart` sets `text/x-moz-url`, `text/x-moz-url-data`, `text/x-moz-url-desc`, `text/uri-list`, and `text/plain` to `/go/<slug>/` so a card dropped on the bookmarks bar is a network-aware link. `text/x-moz-url` is mandatory because Gecko pre-fills it from the anchor's raw `href` before `dragstart`, and Firefox Places prefers it over `text/uri-list` and `text/plain`.
-- **Server-side probe is preferred.** The page calls `/api/network` or `/api/location` first; browser probes are the fallback. This bypasses browser HTTPS upgrades such as LibreWolf's `dom.security.https_only_mode.upgrade_local`.
+- **Server-side probe is preferred.** The homepage calls `/api/location` and `/api/connectivity` first; browser probes are the fallback. `/go/` redirect pages call only the server endpoints and have no browser fallback, so `server.probe: false` breaks redirects. This bypasses browser HTTPS upgrades such as LibreWolf's `dom.security.https_only_mode.upgrade_local`.
 - **Provider suggestions go through the server.** The browser calls `/api/suggest`; it never contacts the provider directly. Set `search.suggest_url` to `""` to disable suggestions. Search targets the web only; it does not search or filter local services.
 - **Redirects are allowlist-only.** `/go/<slug>/` resolves only configured links; never accept arbitrary URLs.
 - **Favicons are build-time only.** The served page makes no third-party icon requests. Explicit `icon` values win; only `icon: auto` triggers a fetch. The cache in `assets/favicons/` is local and gitignored; never commit it.
@@ -73,7 +73,7 @@ Authoritative behavior lives in [docs/SPEC.md](docs/SPEC.md). If code and spec d
 - **CSP blocks inline content** after editing templates or JS: rebuild so hashes update; check the browser console.
 - **Stale service worker** serves old HTML/CSS: the SW is network-first for assets and versioned by build hash, but clearing browser cache often does not clear CacheStorage. Unregister it or clear site data when testing.
 - **Favicon cache hides changes**: use `--refresh-favicons` or delete the specific file in `assets/favicons/`.
-- **Browser HTTPS-Only upgrades make LAN probes fail**: the server-side `/api/network` probe is the fix; do not fix it by rewriting URLs.
+- **Browser HTTPS-Only upgrades make LAN probes fail**: the server-side `/api/location` and `/api/connectivity` probes are the fix; do not fix it by rewriting URLs.
 - **`/go/ha` vs `/go/ha/`**: both resolve; keep relative asset paths working for both.
 - **Top/edge color band**: a transparent `html` canvas or a collapsed margin can show the browser default color above `body`. Keep the solid `--bg` on the fixed `body::before` layer and avoid a collapsing `margin-top` on the first child (`body.top` must be 0). Verify by sampling the first rows and a margin column.
 - **Overlay tint**: the background overlay must only apply when a background image is set, or it muddies the base color in both themes.

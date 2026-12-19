@@ -9,7 +9,7 @@ This page covers building from source, running the test suite, and the quality g
 - Smoke tests need Chromium on `PATH` (or `CHROME_BIN`) and `websocket-client` (`python3 -m pip install websocket-client`).
 - JavaScript checks use Node.js 24+ and npm (`npm ci`). There is no JS build step; the frontend is embedded with `include_str!`.
 - Shell checks need `shellcheck` and `bats` (CI installs both).
-- The repository follows goodbar quality gates. See [Quality gates](#quality-gates).
+- The repository follows goodbar quality gates. See [Quality gates](#6-quality-gates).
 
 ## Building from source
 

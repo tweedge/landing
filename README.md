@@ -102,13 +102,13 @@ groups:
 
 ### Favicons
 
-By default each link has `icon: auto`, which asks the build to fetch the service's real favicon and cache it in `assets/favicons/` (gitignored). An explicit `icon` (a built-in name such as `play` or `server`, a local file path, or an allowlisted URL) always wins; the example config uses explicit icons so it builds fully offline.
+By default each link has `icon: auto`, which asks the build to fetch the service's real favicon and cache it in `assets/favicons/` (gitignored). An explicit `icon` (a built-in name such as `play` or `server`, a local file path, or a remote URL when `build.allow_remote_assets: true`) always wins; the example config uses explicit icons so it builds fully offline.
 
 - Discovery parses `<link rel="icon">`, `shortcut icon`, `apple-touch-icon`, and `mask-icon`, then falls back to `/favicon.ico`.
 - The build tries `favicon_url`, then `url`, then `lan_url`, and accepts self-signed certificates. `favicons.allow_private_hosts` must be `true` for LAN addresses.
 - If a configured URL only answers on the other scheme (`http` vs `https`), the build still fetches the icon and warns with the corrected URL.
 - `landing build --refresh-favicons` re-fetches all autoloaded icons; `favicon_refresh: true` on a link re-fetches just that one.
-- Icons are build-time only. The served page never contacts a third-party icon host.
+- Autoloaded favicons are fetched at build time; the served page makes no third-party icon requests unless you explicitly configure a remote `icon` or background URL with `build.allow_remote_assets: true`.
 - Groups always use explicit icons. `defaults.icon` (default `link`) is the fallback when a link has no icon; it never falls back to a letter badge.
 
 Global favicon settings:
@@ -127,7 +127,7 @@ favicons:
 - Two independent checks: Internet access probes public URLs (`https://example.org/` with `example.com` and `gstatic.com/generate_204` fallbacks), and home LAN checks probe your configured `lan_url`s. Both are shown as separate pills.
 - States are `lan`, `lan-offline` (home without Internet), `wan`, and `offline`. The pill menus let you force Auto, Home, Away, Online, or Offline, and there is a **Recheck now** action.
 - Rechecks are event-driven (load, `online`/`offline`, focus, tab visibility, before a redirect, manual). There is no background timer.
-- The local server probes LAN URLs itself (`/api/network` and `/api/location`) so browser HTTPS-only upgrades do not break `http://*.lan/` probes. Set `server.probe: false` to use browser probes only.
+- The local server probes LAN URLs itself through `/api/location` and `/api/connectivity` (and `/api/network` for the combined view) so browser HTTPS-only upgrades do not break `http://*.lan/` probes. The homepage can fall back to browser probes when `server.probe: false`, but `/go/` redirect pages only call the server endpoints and will report unavailable; leave `server.probe: true` if you use bookmark redirects.
 - Captive portals are detected from standard connectivity-check endpoints and are never treated as home. Configure endpoints under `probe.captive_portal`.
 - `probe.lan.accept_untrusted_cert` (default `true`) accepts self-signed LAN certificates. `probe.lan.pin_certificates` plus `probe.lan.pins` can pin SHA-256 fingerprints. `probe_expect` on a link requires a known substring in the probe response.
 - The example config sets `probe.homepage: true`, which rewrites card links and probes on the homepage. Set it to `false` to keep the homepage quiet and resolve each link only when its `/go/<slug>/` page opens.
