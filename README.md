@@ -8,7 +8,7 @@ There is no cloud build, no CDN, no browser extension, and no userscript. The bu
 
 ![Landing at home, at home offline, and away](docs/home-away-offline.gif)
 
-Drag any service card to your browser's URL bar or bookmarks bar. The drag carries `/go/<service>/`, not the host it resolves to, so the same bookmark opens the LAN URL at home and the public URL when away. The same drag is shown twice below: at home Plex opens `http://plex.lan:32400/`, and away it opens `https://app.plex.tv/`.
+Drag any service card to your browser's URL bar or bookmarks bar. The drag carries `/go/<service>/`, not the host it resolves to, so the same bookmark opens the LAN URL at home and the public URL when away. The same drag is shown twice below: at home Plex opens `https://plex.lan:32400/`, and away it opens `https://app.plex.tv/`.
 
 ![Dragging a service card to the URL bar and opening the LAN URL at home and the public URL away](docs/drag-to-urlbar.gif)
 

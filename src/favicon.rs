@@ -76,48 +76,114 @@ fn fetch_bytes(client: &reqwest::blocking::Client, url: &str, max_bytes: usize) 
     })
 }
 
-// Compiled once and shared across every link/page (OnceLock keeps MSRV at 1.75).
-fn link_re() -> &'static Regex {
-    static RE: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
-    RE.get_or_init(|| Regex::new(r"(?is)<link\b[^>]*>").unwrap())
-}
-fn rel_re() -> &'static Regex {
-    static RE: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
-    RE.get_or_init(|| {
-        Regex::new(r#"(?is)\brel\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))"#).unwrap()
-    })
-}
-fn href_re() -> &'static Regex {
-    static RE: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
-    RE.get_or_init(|| {
-        Regex::new(r#"(?is)\bhref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))"#).unwrap()
-    })
-}
-fn sizes_re() -> &'static Regex {
-    static RE: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
-    RE.get_or_init(|| {
-        Regex::new(r#"(?is)\bsizes\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))"#).unwrap()
-    })
-}
-
-fn attr_value<'a>(captures: &'a regex::Captures<'a>) -> &'a str {
-    captures
-        .get(1)
-        .or_else(|| captures.get(2))
-        .or_else(|| captures.get(3))
-        .map(|m| m.as_str())
-        .unwrap_or("")
-}
 fn danger_re() -> &'static Regex {
     static RE: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
     RE.get_or_init(|| Regex::new(r"(?i)<script\b|\son[a-z]+\s*=|javascript:").unwrap())
 }
 
+fn link_tags(page_html: &str) -> Vec<&str> {
+    let lower = page_html.to_ascii_lowercase();
+    let bytes = page_html.as_bytes();
+    let mut tags = Vec::new();
+    let mut cursor = 0;
+    while let Some(offset) = lower[cursor..].find("<link") {
+        let start = cursor + offset;
+        let after = start + 5;
+        if let Some(&next) = bytes.get(after) {
+            if !(next.is_ascii_whitespace() || next == b'/' || next == b'>') {
+                cursor = after;
+                continue;
+            }
+        }
+        let mut index = after;
+        let mut quote = 0u8;
+        while index < bytes.len() {
+            let byte = bytes[index];
+            if quote != 0 {
+                if byte == quote {
+                    quote = 0;
+                }
+            } else if byte == b'"' || byte == b'\'' {
+                quote = byte;
+            } else if byte == b'>' {
+                break;
+            }
+            index += 1;
+        }
+        let end = if index < bytes.len() {
+            index + 1
+        } else {
+            index
+        };
+        tags.push(&page_html[start..end]);
+        cursor = end;
+    }
+    tags
+}
+
+fn parse_attrs(tag: &str) -> Vec<(String, String)> {
+    let bytes = tag.as_bytes();
+    let mut attrs = Vec::new();
+    let mut index = 0;
+    while index < bytes.len() && !bytes[index].is_ascii_whitespace() && bytes[index] != b'>' {
+        index += 1;
+    }
+    while index < bytes.len() {
+        while index < bytes.len() && (bytes[index].is_ascii_whitespace() || bytes[index] == b'/') {
+            index += 1;
+        }
+        if index >= bytes.len() || bytes[index] == b'>' {
+            break;
+        }
+        let name_start = index;
+        while index < bytes.len()
+            && !bytes[index].is_ascii_whitespace()
+            && bytes[index] != b'='
+            && bytes[index] != b'>'
+            && bytes[index] != b'/'
+        {
+            index += 1;
+        }
+        let name = tag[name_start..index].to_ascii_lowercase();
+        while index < bytes.len() && bytes[index].is_ascii_whitespace() {
+            index += 1;
+        }
+        let mut value = String::new();
+        if index < bytes.len() && bytes[index] == b'=' {
+            index += 1;
+            while index < bytes.len() && bytes[index].is_ascii_whitespace() {
+                index += 1;
+            }
+            if index < bytes.len() && (bytes[index] == b'"' || bytes[index] == b'\'') {
+                let quote = bytes[index];
+                index += 1;
+                let value_start = index;
+                while index < bytes.len() && bytes[index] != quote {
+                    index += 1;
+                }
+                value = tag[value_start..index].to_string();
+                if index < bytes.len() {
+                    index += 1;
+                }
+            } else {
+                let value_start = index;
+                while index < bytes.len()
+                    && !bytes[index].is_ascii_whitespace()
+                    && bytes[index] != b'>'
+                {
+                    index += 1;
+                }
+                value = tag[value_start..index].to_string();
+            }
+        }
+        if !name.is_empty() {
+            attrs.push((name, value));
+        }
+    }
+    attrs
+}
+
 fn discover_icon_urls(page_url: &str, page_html: &str) -> Vec<String> {
-    let link_re = link_re();
-    let rel_re = rel_re();
-    let href_re = href_re();
-    let sizes_re = sizes_re();
     let icon_types = [
         "icon",
         "shortcut icon",
@@ -128,11 +194,19 @@ fn discover_icon_urls(page_url: &str, page_html: &str) -> Vec<String> {
 
     let base = Url::parse(page_url).ok();
     let mut found: Vec<(i64, String)> = Vec::new();
-    for tag in link_re.find_iter(page_html).map(|m| m.as_str()) {
-        let (Some(rel_m), Some(href_m)) = (rel_re.captures(tag), href_re.captures(tag)) else {
-            continue;
-        };
-        let rel = attr_value(&rel_m)
+    for tag in link_tags(page_html) {
+        let mut rel_value = String::new();
+        let mut href_value = String::new();
+        let mut sizes_value = String::new();
+        for (name, value) in parse_attrs(tag) {
+            match name.as_str() {
+                "rel" if rel_value.is_empty() => rel_value = value,
+                "href" if href_value.is_empty() => href_value = value,
+                "sizes" if sizes_value.is_empty() => sizes_value = value,
+                _ => {}
+            }
+        }
+        let rel = rel_value
             .split_whitespace()
             .collect::<Vec<_>>()
             .join(" ")
@@ -140,7 +214,7 @@ fn discover_icon_urls(page_url: &str, page_html: &str) -> Vec<String> {
         if !icon_types.contains(&rel.as_str()) {
             continue;
         }
-        let href = html_unescape(attr_value(&href_m).trim());
+        let href = html_unescape(href_value.trim());
         if href.is_empty() || href.starts_with("data:") {
             continue;
         }
@@ -151,12 +225,10 @@ fn discover_icon_urls(page_url: &str, page_html: &str) -> Vec<String> {
             "mask-icon" => 10,
             _ => 0,
         };
-        if let Some(sizes) = sizes_re.captures(tag) {
-            for size in attr_value(&sizes).to_lowercase().split_whitespace() {
-                if let Some((w, _)) = size.split_once('x') {
-                    if let Ok(w) = w.parse::<i64>() {
-                        score += w / 16;
-                    }
+        for size in sizes_value.to_lowercase().split_whitespace() {
+            if let Some((w, _)) = size.split_once('x') {
+                if let Ok(w) = w.parse::<i64>() {
+                    score += w / 16;
                 }
             }
         }
@@ -245,6 +317,7 @@ pub fn fetch_favicon(link: &crate::config::Link, config: &Config) -> Result<Opti
 
         for (attempt, is_fallback) in attempts {
             let mut candidates: Vec<String> = Vec::new();
+            let mut direct: Option<Fetch> = None;
             if let Ok(fetch) = fetch_bytes(&client, &attempt, max_bytes) {
                 let head = &fetch.data[..fetch.data.len().min(512)];
                 let looks_html = fetch.content_type.to_lowercase().contains("html")
@@ -255,9 +328,22 @@ pub fn fetch_favicon(link: &crate::config::Link, config: &Config) -> Result<Opti
                     let page = String::from_utf8_lossy(&fetch.data);
                     candidates.extend(discover_icon_urls(&attempt, &page));
                 } else {
-                    // The configured URL may point directly at an icon file
-                    // rather than at an HTML page.
-                    candidates.push(attempt.clone());
+                    direct = Some(fetch);
+                }
+            }
+            if let Some(fetch) = direct {
+                if let Some((data, ext)) =
+                    normalize_icon(&fetch.data, &fetch.content_type, &attempt)
+                {
+                    let warning = if is_fallback {
+                        Some(format!(
+                            "{}: configured URL {} did not respond; it works over {}://. Update the config to {}.",
+                            link.slug, source, other, swapped
+                        ))
+                    } else {
+                        None
+                    };
+                    return Ok(Some(FetchedIcon { data, ext, warning }));
                 }
             }
             if let Ok(parsed_attempt) = Url::parse(&attempt) {
@@ -421,6 +507,7 @@ mod tests {
             <link rel='icon' type='image/png' sizes='32x32' href='/favicon-32.png'>
             <link rel="icon" href="data:image/svg+xml,%3Csvg%3E">
             <link rel="mask-icon" href="/safari.svg">
+            <link href="/icon?rel=apple&sizes=1x1" rel="icon" sizes="16x16">
             </head></html>
         "#;
         let urls = discover_icon_urls("https://example.org/page/", html);
@@ -440,6 +527,11 @@ mod tests {
             "{urls:?}"
         );
         assert!(!urls.iter().any(|u| u.starts_with("data:")));
+        assert!(
+            urls.iter()
+                .any(|u| u == "https://example.org/icon?rel=apple&sizes=1x1"),
+            "{urls:?}"
+        );
         assert_eq!(urls[0], "https://example.org/favicon-32.png");
     }
 
