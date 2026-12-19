@@ -6,7 +6,13 @@ Landing lists grouped links, detects Internet and home-LAN reachability in the b
 
 There is no cloud build, no CDN, no browser extension, and no userscript. The build and install happen on your machine. The server embeds the frontend (templates, CSS, JS) and the example config, so a release binary is self-contained.
 
-![Landing, dark theme](docs/screenshot-dark.png)
+![Landing at home, at home offline, and away](docs/home-away-offline.gif)
+
+Drag any service card to your browser's URL bar or bookmarks bar. The drag carries `/go/<service>/`, not the host it resolves to, so the same bookmark opens the LAN URL at home and the public URL when away. The same drag is shown twice below: at home Plex opens `http://plex.lan:32400/`, and away it opens `https://app.plex.tv/`.
+
+![Dragging a service card to the URL bar and opening the LAN URL at home and the public URL away](docs/drag-to-urlbar.gif)
+
+Prefer video? The same demos are in [`docs/home-away-offline.mp4`](docs/home-away-offline.mp4) and [`docs/drag-to-urlbar.mp4`](docs/drag-to-urlbar.mp4). GitHub only renders MP4 inline when it is uploaded through the web editor as an attachment; committed GIFs autoplay inline.
 
 <details><summary>Light theme</summary>
 
