@@ -825,13 +825,14 @@
 
   function setDocumentIcon(url) {
     if (!url) return;
+    /** @type {HTMLLinkElement | null} */
     var icon = document.querySelector('link[rel="icon"]');
     if (!icon) {
       icon = document.createElement("link");
-      icon.setAttribute("rel", "icon");
+      icon.rel = "icon";
       document.head.appendChild(icon);
     }
-    icon.setAttribute("href", url);
+    icon.href = url;
   }
 
   function renderRedirectIcon(link) {
