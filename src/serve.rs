@@ -119,6 +119,16 @@ fn probe_url(client: &reqwest::blocking::Client, url: &str, expect: &str) -> Pro
     }
 }
 
+/// The *ring* provider is the one enabled for rustls here and in reqwest, so
+/// it keeps cross-compiling to all release targets. rustls deprecates it in
+/// favour of post-quantum-capable providers, which *ring* does not implement.
+#[allow(deprecated)]
+fn crypto_provider() -> &'static Arc<rustls::crypto::CryptoProvider> {
+    static PROVIDER: std::sync::OnceLock<Arc<rustls::crypto::CryptoProvider>> =
+        std::sync::OnceLock::new();
+    PROVIDER.get_or_init(|| Arc::new(rustls::crypto::ring::default_provider()))
+}
+
 /// A certificate verifier that accepts any chain but records the leaf, so a
 /// pin can be computed from self-signed LAN services (equivalent to Python's
 /// `CERT_NONE` context, which still exposed `getpeercert(binary_form=True)`).
@@ -150,7 +160,7 @@ impl rustls::client::danger::ServerCertVerifier for CapturingVerifier {
             message,
             cert,
             dss,
-            &rustls::crypto::ring::default_provider().signature_verification_algorithms,
+            &crypto_provider().signature_verification_algorithms,
         )
     }
 
@@ -164,12 +174,12 @@ impl rustls::client::danger::ServerCertVerifier for CapturingVerifier {
             message,
             cert,
             dss,
-            &rustls::crypto::ring::default_provider().signature_verification_algorithms,
+            &crypto_provider().signature_verification_algorithms,
         )
     }
 
     fn supported_verify_schemes(&self) -> Vec<rustls::SignatureScheme> {
-        rustls::crypto::ring::default_provider()
+        crypto_provider()
             .signature_verification_algorithms
             .supported_schemes()
     }
@@ -240,7 +250,9 @@ fn cert_fingerprint(url: &str, timeout: Duration) -> Option<String> {
     let verifier = Arc::new(CapturingVerifier {
         leaf: std::sync::Mutex::new(None),
     });
-    let config = rustls::ClientConfig::builder()
+    let config = rustls::ClientConfig::builder_with_provider(Arc::clone(crypto_provider()))
+        .with_safe_default_protocol_versions()
+        .ok()?
         .dangerous()
         .with_custom_certificate_verifier(verifier.clone())
         .with_no_client_auth();
