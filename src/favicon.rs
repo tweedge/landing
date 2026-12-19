@@ -78,7 +78,7 @@ fn fetch_bytes(client: &reqwest::blocking::Client, url: &str, max_bytes: usize) 
 
 fn danger_re() -> &'static Regex {
     static RE: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
-    RE.get_or_init(|| Regex::new(r"(?i)<script\b|\son[a-z]+\s*=|javascript:").unwrap())
+    RE.get_or_init(|| Regex::new(r#"(?i)<script\b|\bon[a-z]+\s*=|javascript:"#).unwrap())
 }
 
 fn link_tags(page_html: &str) -> Vec<&str> {
@@ -558,6 +558,11 @@ mod tests {
         assert_eq!(ext, "svg");
         let unsafe_svg = br#"<svg xmlns="http://www.w3.org/2000/svg" onload="alert(1)"></svg>"#;
         assert!(normalize_icon(unsafe_svg, "image/svg+xml", "x.svg").is_none());
+        let slash_handler = br#"<svg xmlns="http://www.w3.org/2000/svg"/onload="alert(1)"></svg>"#;
+        assert!(normalize_icon(slash_handler, "image/svg+xml", "x.svg").is_none());
+        let quote_handler =
+            br#"<svg xmlns="http://www.w3.org/2000/svg" x="1"onload="alert(1)"></svg>"#;
+        assert!(normalize_icon(quote_handler, "image/svg+xml", "x.svg").is_none());
         let unsafe_script =
             br#"<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>"#;
         assert!(normalize_icon(unsafe_script, "image/svg+xml", "x.svg").is_none());
