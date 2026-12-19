@@ -46,11 +46,9 @@ pub fn is_private_host_pub(host: &str) -> bool {
 }
 
 fn http_client(timeout: Duration) -> Result<reqwest::blocking::Client> {
-    Ok(reqwest::blocking::Client::builder()
-        .timeout(timeout)
-        .danger_accept_invalid_certs(true)
-        .user_agent("Landing-Favicon/2.0")
-        .build()?)
+    // Favicon fetches intentionally accept self-signed service certificates
+    // (see R-UI-17) while still checking the hostname and handshake signatures.
+    crate::tls::blocking_client(timeout, "Landing-Favicon/2.0", true)
 }
 
 struct Fetch {

@@ -62,14 +62,9 @@
     return (parts[0].slice(0, 1) + parts[parts.length - 1].slice(0, 1)).toUpperCase();
   }
 
-  function html(name, label) {
-    return svg(name) || '<span class="icon-letter">' + initials(label) + "</span>";
-  }
-
   global.LandingIcons = {
     paths: paths,
     svg: svg,
-    initials: initials,
-    html: html
+    initials: initials
   };
 })(window);

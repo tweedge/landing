@@ -77,11 +77,7 @@ fn build_info(root: &Path) -> (String, String) {
 }
 
 fn http_client(timeout: Duration, accept_untrusted: bool) -> Result<reqwest::blocking::Client> {
-    Ok(reqwest::blocking::Client::builder()
-        .timeout(timeout)
-        .danger_accept_invalid_certs(accept_untrusted)
-        .user_agent("Landing-Probe/2.0")
-        .build()?)
+    crate::tls::blocking_client(timeout, "Landing-Probe/2.0", accept_untrusted)
 }
 
 struct ProbeOutcome {
@@ -119,19 +115,10 @@ fn probe_url(client: &reqwest::blocking::Client, url: &str, expect: &str) -> Pro
     }
 }
 
-/// The *ring* provider is the one enabled for rustls here and in reqwest, so
-/// it keeps cross-compiling to all release targets. rustls deprecates it in
-/// favour of post-quantum-capable providers, which *ring* does not implement.
-#[allow(deprecated)]
-fn crypto_provider() -> &'static Arc<rustls::crypto::CryptoProvider> {
-    static PROVIDER: std::sync::OnceLock<Arc<rustls::crypto::CryptoProvider>> =
-        std::sync::OnceLock::new();
-    PROVIDER.get_or_init(|| Arc::new(rustls::crypto::ring::default_provider()))
-}
-
 /// A certificate verifier that accepts any chain but records the leaf, so a
 /// pin can be computed from self-signed LAN services (equivalent to Python's
 /// `CERT_NONE` context, which still exposed `getpeercert(binary_form=True)`).
+/// The certificate must still match the requested hostname.
 #[derive(Debug)]
 struct CapturingVerifier {
     leaf: std::sync::Mutex<Option<Vec<u8>>>,
@@ -142,10 +129,12 @@ impl rustls::client::danger::ServerCertVerifier for CapturingVerifier {
         &self,
         end_entity: &rustls::pki_types::CertificateDer<'_>,
         _intermediates: &[rustls::pki_types::CertificateDer<'_>],
-        _server_name: &rustls::pki_types::ServerName<'_>,
+        server_name: &rustls::pki_types::ServerName<'_>,
         _ocsp_response: &[u8],
         _now: rustls::pki_types::UnixTime,
     ) -> Result<rustls::client::danger::ServerCertVerified, rustls::Error> {
+        let cert = rustls::server::ParsedCertificate::try_from(end_entity)?;
+        rustls::client::verify_server_name(&cert, server_name)?;
         *self.leaf.lock().unwrap() = Some(end_entity.as_ref().to_vec());
         Ok(rustls::client::danger::ServerCertVerified::assertion())
     }
@@ -160,7 +149,7 @@ impl rustls::client::danger::ServerCertVerifier for CapturingVerifier {
             message,
             cert,
             dss,
-            &crypto_provider().signature_verification_algorithms,
+            &crate::tls::crypto_provider().signature_verification_algorithms,
         )
     }
 
@@ -174,12 +163,12 @@ impl rustls::client::danger::ServerCertVerifier for CapturingVerifier {
             message,
             cert,
             dss,
-            &crypto_provider().signature_verification_algorithms,
+            &crate::tls::crypto_provider().signature_verification_algorithms,
         )
     }
 
     fn supported_verify_schemes(&self) -> Vec<rustls::SignatureScheme> {
-        crypto_provider()
+        crate::tls::crypto_provider()
             .signature_verification_algorithms
             .supported_schemes()
     }
@@ -250,12 +239,13 @@ fn cert_fingerprint(url: &str, timeout: Duration) -> Option<String> {
     let verifier = Arc::new(CapturingVerifier {
         leaf: std::sync::Mutex::new(None),
     });
-    let config = rustls::ClientConfig::builder_with_provider(Arc::clone(crypto_provider()))
-        .with_safe_default_protocol_versions()
-        .ok()?
-        .dangerous()
-        .with_custom_certificate_verifier(verifier.clone())
-        .with_no_client_auth();
+    let config =
+        rustls::ClientConfig::builder_with_provider(Arc::clone(crate::tls::crypto_provider()))
+            .with_safe_default_protocol_versions()
+            .ok()?
+            .dangerous()
+            .with_custom_certificate_verifier(verifier.clone())
+            .with_no_client_auth();
     let server_name = rustls::pki_types::ServerName::try_from(host).ok()?;
     let mut conn = rustls::ClientConnection::new(Arc::new(config), server_name).ok()?;
     let mut sock = std::net::TcpStream::connect((parsed.host_str()?, port)).ok()?;
@@ -336,6 +326,10 @@ fn probe_location(config: &Value, slug: Option<&str>) -> Value {
         Ok(c) => c,
         Err(_) => return json!({"error": "client"}),
     };
+    let captive_client = match http_client(timeout, false) {
+        Ok(c) => c,
+        Err(_) => return json!({"error": "client"}),
+    };
     let empty = Vec::new();
     let entries = probe
         .get("lan")
@@ -350,7 +344,7 @@ fn probe_location(config: &Value, slug: Option<&str>) -> Value {
         .cloned()
         .collect::<Vec<_>>();
 
-    let captive = detect_captive_portal(&probe, &client);
+    let captive = detect_captive_portal(&probe, &captive_client);
     let pin_enabled = probe
         .get("pin_certificates")
         .and_then(|v| v.as_bool())
@@ -402,11 +396,8 @@ fn probe_connectivity(config: &Value) -> Value {
             .and_then(|v| v.as_u64())
             .unwrap_or(2500),
     );
-    let accept_untrusted = probe
-        .get("accept_untrusted_cert")
-        .and_then(|v| v.as_bool())
-        .unwrap_or(true);
-    let client = match http_client(timeout, accept_untrusted) {
+    // Public Internet probes always verify TLS; accept_untrusted_cert is a LAN-only opt-in.
+    let client = match http_client(timeout, false) {
         Ok(c) => c,
         Err(_) => return json!({"error": "client"}),
     };
@@ -458,14 +449,8 @@ fn fetch_suggestions(config: &Value, query: &str) -> Vec<String> {
         &percent_encoding::utf8_percent_encode(query, percent_encoding::NON_ALPHANUMERIC)
             .to_string(),
     );
-    // Provider TLS should follow the same verification policy as probes;
-    // only skip verification when the user explicitly allows untrusted certs.
-    let accept_untrusted = config
-        .get("probe")
-        .and_then(|p| p.get("accept_untrusted_cert"))
-        .and_then(|v| v.as_bool())
-        .unwrap_or(false);
-    let client = match http_client(Duration::from_secs(3), accept_untrusted) {
+    // The suggestion provider is a public service; never skip TLS verification.
+    let client = match http_client(Duration::from_secs(3), false) {
         Ok(c) => c,
         Err(_) => return Vec::new(),
     };
@@ -805,29 +790,65 @@ fn query_param(query: &str, key: &str) -> Option<String> {
 mod tests {
     use super::*;
 
-    // Self-signed P-256 certificate for localhost/127.0.0.1, generated for
-    // this test only. The PEM is assembled at runtime so secret scanners do
-    // not flag the throwaway fixture.
-    const TEST_CERT_DER: &str = "MIIBmTCCAT6gAwIBAgIUAeePhWjb5vJK4jvqpCWiKLE7zmAwCgYIKoZIzj0EAwIwFDESMBAGA1UEAwwJbG9jYWxob3N0MCAXDTI2MTIxOTA0NTk1OFoYDzIxMjYxMTI1MDQ1OTU4WjAUMRIwEAYDVQQDDAlsb2NhbGhvc3QwWTATBgcqhkjOPQIBBggqhkjOPQMBBwNCAATGH3YTaIrhqqsf8/VEYFJqse0JlyBf4XmJilFvZlDzva4I2G7N7iYHTtmgFdjBomsOaB0neWRcRcZ1TMJMZMUFo2wwajAdBgNVHQ4EFgQUq1ERP1mmJK1Jct0IbCd4CwkWliowHwYDVR0jBBgwFoAUq1ERP1mmJK1Jct0IbCd4CwkWliowGgYDVR0RBBMwEYIJbG9jYWxob3N0hwR/AAABMAwGA1UdEwEB/wQCMAAwCgYIKoZIzj0EAwIDSQAwRgIhANT6bbD5o4/EG7HxmZOqJQvp30aC9fzxAUFTHdOqQTJoAiEA7aQ660zBLzOPXbohZETayXOnqt0eVH6pqsfuHuCRMAg=";
-    const TEST_KEY_DER: &str = "MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgVcVe2hTt7Ez256y6l7erm5tx5gjN2HUylUzzuyG5jy2hRANCAATGH3YTaIrhqqsf8/VEYFJqse0JlyBf4XmJilFvZlDzva4I2G7N7iYHTtmgFdjBomsOaB0neWRcRcZ1TMJMZMUF";
+    use crate::tls::test_support::{cert_der, server_config as test_server_config};
 
-    fn pem(label: &str, der_b64: &str) -> String {
-        format!("-----BEGIN {label}-----\n{der_b64}\n-----END {label}-----\n")
+    #[test]
+    fn connectivity_probe_verifies_tls_even_for_lan_opt_in() {
+        let addr = crate::tls::test_support::spawn_https_server();
+        let cfg = json!({
+            "probe": {
+                "internet": [format!("https://{addr}/")],
+                "lan": [],
+                "timeout_ms": 3000,
+                "accept_untrusted_cert": true,
+                "pin_certificates": false,
+                "pins": {},
+                "captive_portal": { "enabled": false, "urls": [] }
+            }
+        });
+        let result = probe_connectivity(&cfg);
+        assert_eq!(result["online"], json!(false));
+        assert_eq!(result["captivePortal"], json!(false));
     }
 
-    fn test_server_config() -> Arc<rustls::ServerConfig> {
-        use rustls::pki_types::pem::PemObject;
-        let cert_pem = pem("CERTIFICATE", TEST_CERT_DER);
-        let key_pem = pem("PRIVATE KEY", TEST_KEY_DER);
-        let cert = rustls::pki_types::CertificateDer::from_pem_slice(cert_pem.as_bytes()).unwrap();
-        let key = rustls::pki_types::PrivateKeyDer::from_pem_slice(key_pem.as_bytes()).unwrap();
-        let config = rustls::ServerConfig::builder_with_provider(crypto_provider().clone())
-            .with_safe_default_protocol_versions()
-            .unwrap()
-            .with_no_client_auth()
-            .with_single_cert(vec![cert], key)
-            .unwrap();
-        Arc::new(config)
+    #[test]
+    fn lan_probe_accepts_self_signed_only_when_opted_in() {
+        let addr = crate::tls::test_support::spawn_https_server();
+        let url = format!("https://{addr}/");
+        let make_cfg = |accept_untrusted: bool| {
+            json!({
+                "probe": {
+                    "internet": [],
+                    "lan": [{ "slug": "ha", "url": url, "expect": "" }],
+                    "timeout_ms": 3000,
+                    "accept_untrusted_cert": accept_untrusted,
+                    "pin_certificates": false,
+                    "pins": {},
+                    "captive_portal": { "enabled": false, "urls": [] }
+                }
+            })
+        };
+        assert_eq!(
+            probe_location(&make_cfg(true), Some("ha"))["home"],
+            json!(true)
+        );
+        assert_eq!(
+            probe_location(&make_cfg(false), Some("ha"))["home"],
+            json!(false)
+        );
+    }
+
+    #[test]
+    fn suggestions_verify_tls_even_for_lan_opt_in() {
+        let addr = crate::tls::test_support::spawn_https_server();
+        let cfg = json!({
+            "search": {
+                "suggest_url": format!("https://{addr}/suggest?q={{query}}"),
+                "suggest_limit": 6
+            },
+            "probe": { "accept_untrusted_cert": true }
+        });
+        assert!(fetch_suggestions(&cfg, "home").is_empty());
     }
 
     #[test]
@@ -851,15 +872,8 @@ mod tests {
 
         // Hash the certificate exactly as transmitted: the PEM body decoded to
         // DER by rustls, independent of the code path under test.
-        let der = {
-            use rustls::pki_types::pem::PemObject;
-            let cert_pem = pem("CERTIFICATE", TEST_CERT_DER);
-            let cert =
-                rustls::pki_types::CertificateDer::from_pem_slice(cert_pem.as_bytes()).unwrap();
-            cert.as_ref().to_vec()
-        };
         let mut hasher = Sha256::new();
-        hasher.update(&der);
+        hasher.update(cert_der());
         assert_eq!(fingerprint, format!("{:x}", hasher.finalize()));
     }
 }

@@ -17,6 +17,7 @@ Authoritative behavior lives in [docs/SPEC.md](docs/SPEC.md). If code and spec d
 - `src/serve.rs`: local static server (tiny_http); loopback binding, security headers, `/healthz`, `/api/location`, `/api/connectivity`, `/api/network`, `/api/suggest`.
 - `src/lifecycle.rs`: XDG paths, install, systemd unit, foreground fallback, healthcheck, status, logs, uninstall, `init`.
 - `src/favicon.rs`: build-time favicon fetch, HTML icon discovery, image normalization, cache.
+- `src/tls.rs`: shared HTTP client construction, rustls provider, and the opt-in self-signed verifier used for LAN probes and favicon fetching.
 - `src/theme.rs`, `src/csp.rs`, `src/pwa.rs`, `src/templates.rs`, `src/icons.rs`: theme CSS, CSP construction, generated PWA icons, minijinja rendering, built-in SVG icons.
 - `src/js/core.js`: pure helpers (slug, state classification, link resolution, redirect parsing); no DOM access.
 - `src/js/site.js`: page runtime (probes, search, dialogs, redirect controller).
