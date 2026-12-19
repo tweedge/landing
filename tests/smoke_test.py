@@ -291,6 +291,26 @@ def main() -> int:
                     await_promise=False,
                 ),
             )
+            check(
+                "ui: root-relative build icons render as images",
+                browser.cdp.evaluate(
+                    "(function(){var c=Landing.getConfig();var link=c.groups[0].links[0];"
+                    "link.icon_url='/assets/favicons/test.png';Landing.applyConfig(c);"
+                    "var img=document.querySelector('[data-link-id=\"'+link.id+'\"] .card-icon img');"
+                    "return !!img && img.getAttribute('src') === '/assets/favicons/test.png';})()",
+                    await_promise=False,
+                ),
+            )
+            check(
+                "ui: backslash-prefixed icon paths are rejected",
+                browser.cdp.evaluate(
+                    "(function(){var c=Landing.getConfig();var link=c.groups[0].links[0];"
+                    "link.icon_url='/\\\\evil.example/x.png';Landing.applyConfig(c);"
+                    "var img=document.querySelector('[data-link-id=\"'+link.id+'\"] .card-icon img');"
+                    "return !img;})()",
+                    await_promise=False,
+                ),
+            )
 
         # Minimal redirect page: never loads the landing UI.
         with Browser(base + "/go/ha/?mode=wan&delay=5000") as browser:

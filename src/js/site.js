@@ -119,8 +119,24 @@
   }
 
   function safeImage(value) {
-    var text = String(value || "");
-    if (/^https?:\/\//i.test(text) || /^data:image\//i.test(text)) return text;
+    var text = String(value || "").trim();
+    if (!text) return "";
+    if (/^data:image\//i.test(text)) return text;
+    for (var i = 0; i < text.length; i += 1) {
+      var code = text.charCodeAt(i);
+      if (text.charAt(i) === "\\" || code < 32 || code === 127) return "";
+    }
+    if (text.charAt(0) === "/") {
+      if (text.charAt(1) === "/") return "";
+      try {
+        var resolved = new URL(text, global.location.href);
+        if (resolved.origin === global.location.origin) return text;
+      } catch {
+        /* invalid */
+      }
+      return "";
+    }
+    if (/^https?:\/\//i.test(text)) return text;
     return "";
   }
 
