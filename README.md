@@ -23,8 +23,10 @@ curl -fsSL https://raw.githubusercontent.com/tweedge/landing/main/scripts/instal
 ```
 
 The script detects your Linux arch (amd64, arm64, arm, 386), verifies the
-release `SHA256SUMS`, and installs to `/usr/local/bin` (or `~/.local/bin`). Pin a
-version with `VERSION=v1.0.0`, choose a directory with `INSTALL_DIR=~/bin`.
+release `SHA256SUMS` before extraction (legacy releases without that asset fall
+back to GitHub's per-asset SHA-256 digest), and installs to `/usr/local/bin` (or
+`~/.local/bin`). Pin a version with `VERSION=v1.0.0`, choose a directory with
+`INSTALL_DIR=~/bin`.
 
 ## Quick start
 
@@ -273,13 +275,25 @@ groups:
 - Favicon fetching is build-time only, bounded, credential-free, and opt-in for private hosts.
 - `noindex` is enabled by default.
 
-## Testing
+## Testing and quality gates
 
 ```bash
 cargo test
 cargo run -- check-idempotent
+npm ci --no-audit --no-fund
+npm run lint
+npm run typecheck
+npm test
+shellcheck scripts/*.sh
+for script in scripts/*.sh; do bash -n "$script"; done
+bats tests/shell
+semgrep scan --config .semgrep.yml --error --metrics=off --disable-version-check --exclude target --exclude node_modules --exclude vendor .
 python3 tests/smoke_test.py        # requires Chromium
 ```
+
+CI runs the same gates on every pull request, plus the goodbar audit and
+`.goodbar/audit.json` drift check (`goodbar audit . --online --fail-under A`
+and `goodbar verify .`). See [`docs/adr/0001-adopt-goodbar-quality-gates.md`](docs/adr/0001-adopt-goodbar-quality-gates.md).
 
 ## Documentation
 

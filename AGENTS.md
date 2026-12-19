@@ -35,15 +35,26 @@ Authoritative behavior lives in [`SPEC.md`](SPEC.md). If code and spec disagree,
 | `config/landing.yml` | Your personal config (gitignored; write it with `landing init`). |
 | `tests/build_tests.rs` | Rust integration tests (`cargo test`). |
 | `tests/smoke_test.py` | Chromium smoke tests for the built site, single-file export, and redirect pages. |
-| `scripts/install.sh` | tldr-style release installer (checksum-verified). |
+| `tests/js/core.test.js` | Node unit tests for pure frontend helpers (`core.js`). |
+| `tests/shell/install.bats` | Bats tests for the release installer. |
+| `scripts/install.sh` | tldr-style release installer (checksum-verified, legacy digest fallback). |
 | `scripts/build-release.sh` | Cross-builds `landing_linux_<arch>.tar.gz` + `SHA256SUMS`. |
+| `package.json`, `package-lock.json` | Root JS lint/type/test tooling (devDependencies only). |
+| `eslint.config.mjs`, `tsconfig*.json` | Lint and type-check configuration for embedded JS. |
+| `.semgrep.yml` | Repository-local SAST rules for CI. |
+| `.github/CODEOWNERS` | Review ownership for workflows, scripts, tests, and gate config. |
+| `.github/dependabot.yml` | Weekly Cargo, npm, and GitHub Actions updates. |
+| `.goodbar/` | goodbar baseline and committed audit record. |
+| `docs/adr/` | Architecture decision records. |
 | `assets/favicons/` | Build-time favicon cache (local, gitignored; never commit). |
 
 ## Environment
 
 - Rust (stable; edition 2021). Build with `cargo build` / `cargo test`.
 - Smoke tests need Chromium on `PATH` and `websocket-client` (`python3 -m pip install websocket-client`).
-- No Node.js is required. Do not add a JS build step; the frontend is embedded with `include_str!`.
+- JavaScript checks use Node.js 24+ and npm (`npm ci`); there is no JS build step. The frontend is embedded with `include_str!`.
+- Shell checks need `shellcheck` and `bats` (CI installs both).
+- The repository follows the goodbar quality gates; see "Quality gates" below.
 
 ## Development workflow
 
@@ -112,7 +123,59 @@ python3 tests/smoke_test.py
 
 Covers: group rendering, card links, the `/go/` drag payload, help UI, the minimal `/go/` page (no landing UI, status text, failure explanation + link home), and the single-file export.
 
-### 4. Visual and layout verification (required for any UI change)
+### 4. JavaScript checks
+
+```bash
+npm ci --no-audit --no-fund
+npm run lint
+npm run typecheck
+npm test
+```
+
+Run these whenever `src/js/`, `tests/js/`, or the JS config changes. The
+frontend stays ES5-compatible in syntax; lint catches unused code and the type
+check catches DOM/API drift.
+
+### 5. Shell checks
+
+```bash
+shellcheck scripts/*.sh
+for script in scripts/*.sh; do bash -n "$script"; done
+bats tests/shell
+```
+
+### 6. Quality gates
+
+The repository follows the goodbar quality gates. Guidance here is not
+enforcement; each rule below is backed by a deterministic check.
+
+- `cargo fmt --all --check` and
+  `cargo clippy --locked --all-targets --all-features -- -D warnings` - enforced
+  by the `test` job in `.github/workflows/ci.yml`.
+- `cargo test --workspace --locked` - enforced by the `test` job.
+- `npm run lint`, `npm run typecheck`, and `npm test` - enforced by the `test`
+  job.
+- `shellcheck scripts/*.sh`, shell syntax checks, and `bats tests/shell` -
+  enforced by the `install-script` job.
+- `semgrep scan --config .semgrep.yml --error --metrics=off --disable-version-check --exclude target --exclude node_modules --exclude vendor .`
+  - enforced by the `Semgrep SAST` job in `.github/workflows/security.yml`.
+- `goodbar audit . --online --fail-under A` and `goodbar verify .` - enforced
+  by `Audit the gates` in `.github/workflows/goodbar.yml`. After changing a
+  gate, run `goodbar audit . --write` and commit `.goodbar/audit.json`.
+
+Conventions:
+
+- Every external release archive downloaded by a script must be verified
+  against a checksum or signature before extraction or execution.
+- Workflows declare top-level read-only `permissions:`, pin every action to a
+  full commit SHA, run on pull requests, and cancel superseded runs.
+- New behavior ships with a test; bug fixes add a regression test first.
+- Never weaken a workflow, test, or threshold to make a change pass - explain
+  the need in the pull request instead.
+- Commit dependency lockfiles (`Cargo.lock`, `package-lock.json`) with manifest
+  changes.
+
+### 7. Visual and layout verification (required for any UI change)
 
 Do not rely on "it looks fine" or on a single screenshot. Measure, and compare regions against each other.
 
@@ -189,7 +252,7 @@ b.cdp.evaluate("JSON.stringify({html:getComputedStyle(document.documentElement).
 
 **When a user reports a visual issue, reproduce it at their viewport and theme first.** Do not dismiss it because a default-size screenshot looks fine. Compare the exact region they mention against a reference region and report the measured values.
 
-### 5. Debugging a persistent visual bug efficiently
+### 8. Debugging a persistent visual bug efficiently
 
 A recurring top-band bug took several rounds because each fix addressed a
 plausible cause without first proving which layer produced the wrong pixels.
@@ -243,7 +306,7 @@ workers. This is how the GitHub icon bug was found: the tile was correct, but
 `loading="lazy"` on the `<img>` left the icon blank in LibreWolf. Do not assume
 a Chromium-only result generalizes.
 
-### 6. Verifying native browser behavior (drag, clipboard, bookmarks)
+### 9. Verifying native browser behavior (drag, clipboard, bookmarks)
 
 Synthetic `DragEvent`s are not proof. `new DragEvent(...)` with a fresh
 `DataTransfer` skips the browser's own drag machinery, so it cannot reveal which
@@ -363,6 +426,10 @@ build stores the right one, you have proven causation rather than correlation.
 
 - `cargo test` passes.
 - `cargo run -- check-idempotent` passes.
+- `npm run lint`, `npm run typecheck`, and `npm test` pass.
+- `shellcheck scripts/*.sh`, shell syntax checks, and `bats tests/shell` pass.
+- `semgrep scan --config .semgrep.yml --error ... .` reports 0 findings.
+- `goodbar audit . --online --fail-under A` and `goodbar verify .` pass.
 - `python3 tests/smoke_test.py` passes (when Chromium is available).
 - For UI changes: screenshots captured at 390/780/1920px in light and dark, with top/edge pixels compared to the page background and alignment measured numerically.
 - `landing restart` succeeds and `landing health` returns OK.

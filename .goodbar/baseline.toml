@@ -1,0 +1,7 @@
+# goodbar baseline for landing. Solo maintainer profile: pull requests,
+# required checks, and CODEOWNERS cover the gates; one approving review stays
+# a recommendation until a second maintainer joins (then use profile = "team").
+[meta]
+name = "landing"
+description = "landing minimum bar: required controls at grade A."
+profile = "solo"

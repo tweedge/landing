@@ -1,0 +1,15 @@
+# Owners for the quality gates and the test oracle. Changes to these paths are
+# requested for review from their owner before merge.
+*               @tweedge
+
+/.github/       @tweedge
+/scripts/       @tweedge
+/tests/         @tweedge
+/Cargo.toml     @tweedge
+/Cargo.lock     @tweedge
+/package.json   @tweedge
+/package-lock.json @tweedge
+/eslint.config.mjs @tweedge
+/tsconfig.json  @tweedge
+/tsconfig.sw.json @tweedge
+/.semgrep.yml   @tweedge
