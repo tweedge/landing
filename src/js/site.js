@@ -119,8 +119,11 @@
   }
 
   function safeImage(value) {
-    var text = String(value || "");
-    if (/^https?:\/\//i.test(text) || /^data:image\//i.test(text)) return text;
+    var text = String(value || "").trim();
+    if (!text) return "";
+    if (/^data:image\//i.test(text)) return text;
+    if (text.charAt(0) === "/" && text.charAt(1) !== "/") return text;
+    if (/^https?:\/\//i.test(text)) return text;
     return "";
   }
 

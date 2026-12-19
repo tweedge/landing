@@ -83,19 +83,34 @@ fn link_re() -> &'static Regex {
 }
 fn rel_re() -> &'static Regex {
     static RE: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
-    RE.get_or_init(|| Regex::new(r#"(?is)rel\s*=\s*["']([^"']*)["']"#).unwrap())
+    RE.get_or_init(|| {
+        Regex::new(r#"(?is)\brel\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))"#).unwrap()
+    })
 }
 fn href_re() -> &'static Regex {
     static RE: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
-    RE.get_or_init(|| Regex::new(r#"(?is)href\s*=\s*["']([^"']*)["']"#).unwrap())
+    RE.get_or_init(|| {
+        Regex::new(r#"(?is)\bhref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))"#).unwrap()
+    })
 }
 fn sizes_re() -> &'static Regex {
     static RE: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
-    RE.get_or_init(|| Regex::new(r#"(?is)sizes\s*=\s*["']([^"']*)["']"#).unwrap())
+    RE.get_or_init(|| {
+        Regex::new(r#"(?is)\bsizes\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))"#).unwrap()
+    })
+}
+
+fn attr_value<'a>(captures: &'a regex::Captures<'a>) -> &'a str {
+    captures
+        .get(1)
+        .or_else(|| captures.get(2))
+        .or_else(|| captures.get(3))
+        .map(|m| m.as_str())
+        .unwrap_or("")
 }
 fn danger_re() -> &'static Regex {
     static RE: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
-    RE.get_or_init(|| Regex::new(r"(?i)<script|on\w+\s*=|javascript:").unwrap())
+    RE.get_or_init(|| Regex::new(r"(?i)<script\b|\son[a-z]+\s*=|javascript:").unwrap())
 }
 
 fn discover_icon_urls(page_url: &str, page_html: &str) -> Vec<String> {
@@ -117,7 +132,7 @@ fn discover_icon_urls(page_url: &str, page_html: &str) -> Vec<String> {
         let (Some(rel_m), Some(href_m)) = (rel_re.captures(tag), href_re.captures(tag)) else {
             continue;
         };
-        let rel = rel_m[1]
+        let rel = attr_value(&rel_m)
             .split_whitespace()
             .collect::<Vec<_>>()
             .join(" ")
@@ -125,7 +140,7 @@ fn discover_icon_urls(page_url: &str, page_html: &str) -> Vec<String> {
         if !icon_types.contains(&rel.as_str()) {
             continue;
         }
-        let href = html_unescape(href_m[1].trim());
+        let href = html_unescape(attr_value(&href_m).trim());
         if href.is_empty() || href.starts_with("data:") {
             continue;
         }
@@ -137,7 +152,7 @@ fn discover_icon_urls(page_url: &str, page_html: &str) -> Vec<String> {
             _ => 0,
         };
         if let Some(sizes) = sizes_re.captures(tag) {
-            for size in sizes[1].to_lowercase().split_whitespace() {
+            for size in attr_value(&sizes).to_lowercase().split_whitespace() {
                 if let Some((w, _)) = size.split_once('x') {
                     if let Ok(w) = w.parse::<i64>() {
                         score += w / 16;
@@ -239,6 +254,10 @@ pub fn fetch_favicon(link: &crate::config::Link, config: &Config) -> Result<Opti
                 if looks_html {
                     let page = String::from_utf8_lossy(&fetch.data);
                     candidates.extend(discover_icon_urls(&attempt, &page));
+                } else {
+                    // The configured URL may point directly at an icon file
+                    // rather than at an HTML page.
+                    candidates.push(attempt.clone());
                 }
             }
             if let Ok(parsed_attempt) = Url::parse(&attempt) {
@@ -386,4 +405,69 @@ pub fn icon_data_uri(name: &str, background: &str, foreground: &str) -> String {
         "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\"><rect width=\"24\" height=\"24\" rx=\"6\" fill=\"{background}\"/><g fill=\"none\" stroke=\"{foreground}\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\">{body}</g></svg>"
     );
     format!("data:image/svg+xml;base64,{}", STANDARD.encode(svg))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn discovers_quoted_and_unquoted_icon_links() {
+        let html = r#"
+            <html><head>
+            <link rel="shortcut icon" href="/favicon.ico">
+            <link rel="apple-touch-icon" sizes="180x180" href="./apple-icon.png">
+            <link rel=apple-touch-icon sizes=180x180 href=./apple-icon-unquoted.png>
+            <link rel='icon' type='image/png' sizes='32x32' href='/favicon-32.png'>
+            <link rel="icon" href="data:image/svg+xml,%3Csvg%3E">
+            <link rel="mask-icon" href="/safari.svg">
+            </head></html>
+        "#;
+        let urls = discover_icon_urls("https://example.org/page/", html);
+        assert!(
+            urls.iter()
+                .any(|u| u == "https://example.org/favicon-32.png"),
+            "{urls:?}"
+        );
+        assert!(
+            urls.iter()
+                .any(|u| u == "https://example.org/page/apple-icon-unquoted.png"),
+            "{urls:?}"
+        );
+        assert!(
+            urls.iter()
+                .any(|u| u == "https://example.org/page/apple-icon.png"),
+            "{urls:?}"
+        );
+        assert!(!urls.iter().any(|u| u.starts_with("data:")));
+        assert_eq!(urls[0], "https://example.org/favicon-32.png");
+    }
+
+    #[test]
+    fn normalizes_png_and_ico_icons() {
+        let png = STANDARD
+            .decode("iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAHUlEQVR4nGP8sCDrPwMFgIkSzaMGjBowasBgMgAAUeoDGYQaf1wAAAAASUVORK5CYII=")
+            .unwrap();
+        assert_eq!(normalize_icon(&png, "image/png", "x.png").unwrap().1, "png");
+
+        let ico = STANDARD
+            .decode("AAABAAEAEBAAAAAAIABWAAAAFgAAAIlQTkcNChoKAAAADUlIRFIAAAAQAAAAEAgGAAAAH/P/YQAAAB1JREFUeJxj/LAg6z8DBYCJEs2jBowaMGrAYDIAAFHqAxmEGn9cAAAAAElFTkSuQmCC")
+            .unwrap();
+        let (data, ext) = normalize_icon(&ico, "image/vnd.microsoft.icon", "favicon.ico").unwrap();
+        assert_eq!(ext, "png");
+        assert!(data.starts_with(b"\x89PNG"));
+        assert!(normalize_icon(b"<html>not an image</html>", "image/png", "x").is_none());
+    }
+
+    #[test]
+    fn svg_sanitizer_allows_standalone_but_rejects_handlers() {
+        let safe = br#"<?xml version="1.0" standalone="no"?><svg xmlns="http://www.w3.org/2000/svg"><path d="M0 0"/></svg>"#;
+        let (_, ext) = normalize_icon(safe, "image/svg+xml", "x.svg").unwrap();
+        assert_eq!(ext, "svg");
+        let unsafe_svg = br#"<svg xmlns="http://www.w3.org/2000/svg" onload="alert(1)"></svg>"#;
+        assert!(normalize_icon(unsafe_svg, "image/svg+xml", "x.svg").is_none());
+        let unsafe_script =
+            br#"<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>"#;
+        assert!(normalize_icon(unsafe_script, "image/svg+xml", "x.svg").is_none());
+    }
 }
