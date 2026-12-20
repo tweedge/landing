@@ -121,23 +121,41 @@
   function safeImage(value) {
     var text = String(value || "").trim();
     if (!text) return "";
-    if (/^data:image\//i.test(text)) return text;
     for (var i = 0; i < text.length; i += 1) {
       var code = text.charCodeAt(i);
       if (text.charAt(i) === "\\" || code < 32 || code === 127) return "";
     }
-    if (text.charAt(0) === "/") {
-      if (text.charAt(1) === "/") return "";
-      try {
-        var resolved = new URL(text, global.location.href);
-        if (resolved.origin === global.location.origin) return text;
-      } catch {
-        /* invalid */
+    var allowed = false;
+    if (/^data:image\//i.test(text)) {
+      allowed = true;
+    } else if (text.charAt(0) === "/") {
+      if (text.charAt(1) !== "/") {
+        try {
+          var resolved = new URL(text, global.location.href);
+          allowed = resolved.origin === global.location.origin;
+        } catch {
+          /* invalid */
+        }
       }
-      return "";
+    } else if (/^https?:\/\//i.test(text)) {
+      allowed = true;
     }
-    if (/^https?:\/\//i.test(text)) return text;
-    return "";
+    if (!allowed) return "";
+    return text.replace(/[<>"']/g, function (ch) {
+      if (ch === "'") return "%27";
+      return encodeURIComponent(ch);
+    });
+  }
+
+  function fillBuiltinIcon(span, name, label) {
+    if (Object.prototype.hasOwnProperty.call(Icons.paths, name)) {
+      span.innerHTML = Icons.svg(name);
+      return;
+    }
+    var letter = document.createElement("span");
+    letter.className = "icon-letter";
+    letter.textContent = Icons.initials(label);
+    span.appendChild(letter);
   }
 
   function iconNode(item, label) {
@@ -163,7 +181,7 @@
     if (iconName === "auto" || iconName === "none" || !iconName) {
       iconName = (state.config.defaults && state.config.defaults.icon) || "link";
     }
-    span.innerHTML = Icons.html(iconName, label);
+    fillBuiltinIcon(span, iconName, label);
     return span;
   }
 
@@ -177,7 +195,7 @@
       img.alt = "";
       span.appendChild(img);
     } else {
-      span.innerHTML = Icons.html(group.icon, group.name);
+      fillBuiltinIcon(span, group.icon, group.name);
     }
     return span;
   }
