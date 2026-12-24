@@ -2,7 +2,7 @@
 name = "landing"
 version = "2.0.0"
 edition = "2021"
-rust-version = "1.75"
+rust-version = "1.88"
 description = "Local-first homelab start page: build, install, and serve"
 license = "MIT"
 repository = "https://github.com/tweedge/landing"
