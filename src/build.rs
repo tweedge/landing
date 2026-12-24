@@ -38,7 +38,7 @@ pub struct BuildResult {
 fn sha256_hex(data: &[u8]) -> String {
     let mut hasher = Sha256::new();
     hasher.update(data);
-    format!("{:x}", hasher.finalize())
+    crate::hex_encode(&hasher.finalize())
 }
 
 /// Canonical JSON for hashing / embedding (sorted keys, compact).

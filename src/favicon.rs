@@ -31,7 +31,7 @@ fn is_private_host(host: &str) -> bool {
         return match ip {
             std::net::IpAddr::V4(v4) => v4.is_private() || v4.is_loopback() || v4.is_link_local(),
             // Loopback, unique-local (fc00::/7), and link-local (fe80::/10).
-            // Checked via the first segment to avoid newer std APIs (MSRV 1.75).
+            // Checked via the first segment to avoid depending on newer std APIs.
             std::net::IpAddr::V6(v6) => {
                 let seg0 = v6.segments()[0];
                 v6.is_loopback() || (seg0 & 0xfe00) == 0xfc00 || (seg0 & 0xffc0) == 0xfe80

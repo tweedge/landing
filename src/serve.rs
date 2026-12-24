@@ -265,7 +265,7 @@ fn cert_fingerprint(url: &str, timeout: Duration) -> Option<String> {
     let leaf = verifier.leaf.lock().unwrap().clone()?;
     let mut hasher = Sha256::new();
     hasher.update(&leaf);
-    Some(format!("{:x}", hasher.finalize()))
+    Some(crate::hex_encode(&hasher.finalize()))
 }
 
 fn detect_captive_portal(probe: &Value, client: &reqwest::blocking::Client) -> bool {
@@ -874,6 +874,6 @@ mod tests {
         // DER by rustls, independent of the code path under test.
         let mut hasher = Sha256::new();
         hasher.update(cert_der());
-        assert_eq!(fingerprint, format!("{:x}", hasher.finalize()));
+        assert_eq!(fingerprint, crate::hex_encode(&hasher.finalize()));
     }
 }

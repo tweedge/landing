@@ -4,7 +4,7 @@ This page covers building from source, running the test suite, and the quality g
 
 ## Environment
 
-- Rust (stable; edition 2021). Build with `cargo build`; run tests with `cargo test`.
+- Rust 1.88+ (stable; edition 2021). Build with `cargo build`; run tests with `cargo test`.
 - Rust integration tests must pass offline. They build from `config/landing.example.yml`; do not make tests depend on network access.
 - Smoke tests need Chromium on `PATH` (or `CHROME_BIN`) and `websocket-client` (`python3 -m pip install websocket-client`).
 - JavaScript checks use Node.js 24+ and npm (`npm ci`). There is no JS build step; the frontend is embedded with `include_str!`.
