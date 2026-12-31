@@ -909,7 +909,7 @@
         {
           "file": ".github/workflows/security.yml",
           "line": 72,
-          "text": "- uses: zizmorcore/zizmor-action@1b4550e929643b8b26a62303c6bd64814271a4f1 # v0.9.2"
+          "text": "- uses: zizmorcore/zizmor-action@1e39f8d373aa54ec2f761ee0c382a90848d21b38 # v0.10.0"
         }
       ],
       "how": "Scans workflow command text and action references for workflow auditors.",
@@ -1229,7 +1229,7 @@
       "why": "Code-comment inconsistencies are empirically common: 1.3 billion AST-level changes across 1,500 systems show which code changes leave comments stale (Wen et al., ICPC 2019, DOI 10.1109/ICPC.2019.00019)."
     }
   ],
-  "generated": "2026-12-19T06:33:09+00:00",
+  "generated": "2026-12-31T05:20:17+00:00",
   "grade": {
     "advisory": {
       "fail": 2,
@@ -1430,7 +1430,7 @@
   "repo": {
     "default_branch": "main",
     "name": "landing",
-    "path": "/tmp/opencode/work/landing",
+    "path": "/home/tweedge/landing",
     "remote": "git@github.com:tweedge/landing.git"
   },
   "schema": "goodbar-audit/1"
